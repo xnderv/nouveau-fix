@@ -106,13 +106,24 @@ GP=""; HUNG=0; WHY=""; GEARS=/dev/null; H0=""; HS=0; GMIN=0; GMAX=0; T00="$(date
 # Вернуть карту в обычный режим (только если GR жив): все узлы, память по уровням, регулятор как был
 restore() {
     [ -n "$GP" ] && kill "$GP" 2>/dev/null; GP=""
+    # 07.12: ключи своей частоты (XKHZ, HKHZ) действуют на ЛЮБОМ уровне и снимаются ДО возвратного перехода — иначе спуск
+    # ставит узел на заданную частоту, а не на табличную (07.12, 22:09: после стоянки HKHZ=1080000 хаб остался на 1080 МГц
+    # на нижнем уровне; увидели по строке «LAB hub/mem» в журнале)
+    [ -n "$XKHZ" ] && w lab_hub07_khz "$K0"; [ -n "$HKHZ" ] && { w lab_hub06_khz "$H60"; w lab_hub01_khz "$H10"; }
     if [ "$(cat $PRM/lab_mem_only)" = Y ]; then    # ступень 4: ядро наверху, память внизу — обычный переход вернёт всё по уровню
         w lab_mem_only 0; w lab_mem 1; w lab_eng_mask 65535; pstate "$TOP"; sleep 2
     else                                            # ступени 1–3: ядро вниз всеми узлами; память и так внизу
         w lab_mem 1                                 # (ступень 7: память выше нижней частоты — спуск вернёт и её)
         w lab_eng_mask 65535; pstate "$BOT"; sleep 2
     fi
-    w lab_eng_mask "$E0"; w lab_mem "$M0"; w lab_gov "$G0"; [ -n "$XBAR" ] && w lab_xbar "$X0"; [ -n "$XKHZ" ] && w lab_hub07_khz "$K0"; [ -n "$HKHZ" ] && { w lab_hub06_khz "$H60"; w lab_hub01_khz "$H10"; }
+    # 07.12: ступень сама спускается на нижний уровень ещё при включённом ключе частоты, а повторный переход на тот же
+    # уровень драйвер не выполняет — поэтому после опытов с XKHZ/HKHZ сходить на средний уровень и обратно: спуск уже без
+    # ключа вернёт узлам табличные частоты
+    if [ -n "$XKHZ$HKHZ" ] && [ -n "$MID" ] && [ "$MID" != "$TOP" ] && [ "$(cat $PRM/lab_mem_only)" != Y ]; then
+        pstate "$MID"; sleep 3; pstate "$BOT"; sleep 3
+        say "узлы возвращены на табличные частоты переходом $BOT -> $MID -> $BOT: $(ac)"
+    fi
+    w lab_eng_mask "$E0"; w lab_mem "$M0"; w lab_gov "$G0"; [ -n "$XBAR" ] && w lab_xbar "$X0"
     say "ключи возвращены: lab_gov=$G0 lab_mem=$M0 lab_eng_mask=$E0; режим: $(ac)"
 }
 finish() { kill $KEEP 2>/dev/null; [ "$HUNG" = 0 ] && restore; sync; }

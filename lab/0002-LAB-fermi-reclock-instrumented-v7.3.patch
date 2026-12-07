@@ -257,12 +257,8 @@
  		}
 +		nvkm_info(subdev, "LAB voltage after raise: %d uV (cstate voltage id %d)\n",
 +			  nvkm_volt_get(volt), cstate->voltage);
- 	}
- 
--	ret = clk->func->calc(clk, cstate);
--	if (ret == 0) {
--		ret = clk->func->prog(clk);
--		clk->func->tidy(clk);
++	}
++
 +	lab_mux_stuck = 0;
 +	if (lab_core) {
 +		ret = clk->func->calc(clk, cstate);
@@ -298,8 +294,12 @@
 +	} else {
 +		nvkm_info(subdev, "LAB core clocks SKIPPED (lab_core=0)\n");
 +		ret = 0;
-+	}
-+
+ 	}
+ 
+-	ret = clk->func->calc(clk, cstate);
+-	if (ret == 0) {
+-		ret = clk->func->prog(clk);
+-		clk->func->tidy(clk);
 +	/* LAB 31.10: блоки снижения напряжения и вентилятора ниже — без правок (в стабильных 6.12/6.18 они другие: ошибка в err) */
 +	if (volt && lab_mux_stuck) {
 +		nvkm_error(subdev, "LAB mux_guard: узлы %08x остались на PLL — напряжение не снижаю (%d мкВ)\n",
@@ -322,7 +322,7 @@
  	return ret;
  }
  
-@@ -266,14 +538,82 @@
+@@ -266,14 +538,112 @@
   * P-States
   *****************************************************************************/
  static int
@@ -392,6 +392,36 @@
 +	}
 +}
 +
++/* LAB 07.12: разрыв «HUB2CLK ÷ память» после перехода против самого большого разрыва в уровнях VBIOS этой платы.
++ * Только строка в журнал, поведение не меняется. Основание: стоянки 28.11 и 07.12 (GF114: при разрыве 12 графический
++ * блок встаёт за 12-40 с; в 817 образах Fermi разрыв внутри уровня не больше 4,0, один образ 5,4). Частоты читаются
++ * из регистров, предел — из таблицы уровней самой платы; списка чипов нет. Отношения — в десятых долях.
++ */
++static void
++lab_hubmem_check(struct nvkm_clk *clk, int pstatei)
++{
++	struct nvkm_subdev *subdev = &clk->subdev;
++	struct nvkm_pstate *pstate;
++	int hub, mem, now, tmax = 0;
++
++	list_for_each_entry(pstate, &clk->states, head) {
++		int h = pstate->base.domain[nv_clk_src_hubk01], m = pstate->base.domain[nv_clk_src_mem];
++
++		if (h > 0 && m > 0)
++			tmax = max(tmax, DIV_ROUND_CLOSEST(h * 10, m));
++	}
++	if (!tmax)
++		return;
++	hub = clk->func->read(clk, nv_clk_src_hubk01);
++	mem = clk->func->read(clk, nv_clk_src_mem);
++	if (hub <= 0 || mem <= 0)
++		return;
++	now = DIV_ROUND_CLOSEST(hub * 10, mem);
++	if (now > tmax)
++		nvkm_warn(subdev, "LAB hub/mem: after pstate %d HUB2CLK %d kHz is %d.%dx memory %d kHz; the VBIOS levels of this board never exceed %d.%dx - outside the designed range, the graphics engine may stall under load\n",
++			  pstatei, hub, now / 10, now % 10, mem, tmax / 10, tmax % 10);
++}
++
 +static int
 +nvkm_pstate_prog(struct nvkm_clk *clk, int pstatei)
 +{
@@ -407,7 +437,7 @@
  
  	list_for_each_entry(pstate, &clk->states, head) {
  		if (idx++ == pstatei) {
-@@ -286,22 +626,127 @@
+@@ -286,22 +656,129 @@
  		return -EINVAL;
  
  	nvkm_debug(subdev, "setting performance state %d\n", pstatei);
@@ -435,6 +465,7 @@
 +			nvkm_error(subdev, "LAB mem_only: память не переключилась (%d), остаюсь на уровне %d\n", mret, was);
 +			clk->pstate = was;
 +		}
++		lab_hubmem_check(clk, pstatei);
 +		nvkm_info(subdev, "LAB pstate %d: done ret %d (только память)\n", pstatei, mret);
 +		return mret < 0 ? mret : 0;
 +	}
@@ -541,12 +572,13 @@
 +			  was, pstatei, lab_nv_disphold ? "с 0x610300" : "без 0x610300", uf0[0], uf0[1], u0, u1,
 +			  ((u0 | u1) & 0x10) ? "НЕДОГРУЗ" : "чисто");
 +	}
++	lab_hubmem_check(clk, pstatei);
 +	nvkm_info(subdev, "LAB pstate %d: done ret %d\n", pstatei, ret);
 +	return ret;
  }
  
  static void
-@@ -336,6 +781,8 @@
+@@ -336,6 +813,8 @@
  				   pstate, ret);
  		}
  	}
@@ -555,7 +587,7 @@
  
  	wake_up_all(&clk->wait);
  }
-@@ -350,6 +797,33 @@
+@@ -350,6 +829,33 @@
  	return 0;
  }
  
@@ -589,7 +621,7 @@
  static void
  nvkm_pstate_info(struct nvkm_clk *clk, struct nvkm_pstate *pstate)
  {
-@@ -619,6 +1093,8 @@
+@@ -619,6 +1125,8 @@
  	}
  
  	nvkm_pstate_info(clk, &clk->bstate);
