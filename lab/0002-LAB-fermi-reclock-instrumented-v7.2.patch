@@ -1,6 +1,6 @@
 --- a/nvkm/subdev/clk/base.c
 +++ b/nvkm/subdev/clk/base.c
-@@ -33,6 +33,121 @@
+@@ -33,6 +33,126 @@
  #include <subdev/volt.h>
  
  #include <core/option.h>
@@ -52,9 +52,14 @@
 + * 10 мс; порядок NVIDIA для этого чипа (−1 или 0) через него не проходит. В обычной работе на значении 1 зависаний не было
 + * (3630 подъёмов, опыты 119, 121, 122), так что вред порядка в обычной работе — предположение, а не факт. Идёт прямое
 + * сравнение порядков в обычной работе (опыты 124 и 125); до его итога значение по умолчанию не меняется. */
-+static int lab_nv_xbarmem = 1;	/* 22.11: шина снаружи для ВСЕХ чипов; на GF108/GF117 так делает NVIDIA; порядок NVIDIA остальных — 0 */
++/* LAB 08.12 (итог сравнения, docs/2026-12-08/order-default.md). На GF114 в обычной работе: значение 1 — два останова GR на
++ * 23 901 круг (опыты 125 и 128, оба на подъёме 03 -> 0f), порядок NVIDIA — ни одного на 37 800 кругов (опыты 124, 127 и
++ * прежний стенд). Причина останова — быстрый HUB2CLK над медленной памятью при быстрой шине XBAR2CLK; источник хаба (PLL
++ * или делитель) роли не играет (опыт 130). По умолчанию теперь −1: порядок по топологии памяти, прочитанной из железа, —
++ * тот же, что у NVIDIA на каждом чипе; списка чипов нет. Значения 0 и 1 оставлены для опытов. */
++static int lab_nv_xbarmem = -1;
 +module_param(lab_nv_xbarmem, int, 0644);
-+MODULE_PARM_DESC(lab_nv_xbarmem, "LAB: XBAR2CLK vs memory order: 1 XBAR outside memory (default, all chips); 0 memory outside XBAR (NVIDIA on GF100-GF116/GF119); -1 by memory topology, as NVIDIA does on each chip");
++MODULE_PARM_DESC(lab_nv_xbarmem, "LAB: XBAR2CLK vs memory order: -1 by memory topology read from the hardware, as NVIDIA does on each chip (default); 0 memory outside XBAR; 1 XBAR outside memory");
 +/* LAB 23.11: топология памяти из железа; возвращает «шина снаружи памяти по правилу NVIDIA», один раз пишет в журнал */
 +static bool
 +lab_mem_topo(struct nvkm_subdev *subdev)
@@ -122,7 +127,7 @@
  
  /******************************************************************************
   * misc
-@@ -156,6 +271,121 @@
+@@ -156,6 +276,121 @@
  	return NULL;
  }
  
@@ -244,7 +249,7 @@
  static int
  nvkm_cstate_prog(struct nvkm_clk *clk, struct nvkm_pstate *pstate, int cstatei)
  {
-@@ -184,22 +414,62 @@
+@@ -184,22 +419,62 @@
  	}
  
  	if (volt) {
@@ -313,7 +318,7 @@
  					   pstate->base.voltage, clk->temp, -1);
  
  		if (err && err != -ENODEV)
-@@ -213,6 +483,8 @@
+@@ -213,6 +488,8 @@
  			nvkm_error(subdev, "failed to lower fan speed: %d\n", err);
  	}
  
@@ -322,7 +327,7 @@
  	return ret;
  }
  
-@@ -266,36 +538,247 @@
+@@ -266,36 +543,247 @@
   * P-States
   *****************************************************************************/
  static int
@@ -584,7 +589,7 @@
  }
  
  static void
-@@ -330,6 +813,8 @@
+@@ -330,6 +818,8 @@
  				   pstate, ret);
  		}
  	}
@@ -593,7 +598,7 @@
  
  	wake_up_all(&clk->wait);
  }
-@@ -344,6 +829,33 @@
+@@ -344,6 +834,33 @@
  	return 0;
  }
  
@@ -627,7 +632,7 @@
  static void
  nvkm_pstate_info(struct nvkm_clk *clk, struct nvkm_pstate *pstate)
  {
-@@ -613,6 +1125,8 @@
+@@ -613,6 +1130,8 @@
  	}
  
  	nvkm_pstate_info(clk, &clk->bstate);
@@ -791,7 +796,7 @@
  	if (!limits.refclk)
  		return 0;
  
-@@ -270,6 +357,690 @@
+@@ -270,6 +357,693 @@
  	return ret;
  }
  
@@ -1071,6 +1076,9 @@
 +static uint lab_vbios_src = 1;	/* 19.11: по умолчанию как служба (набор 18.11) */
 +module_param(lab_vbios_src, uint, 0644);
 +MODULE_PARM_DESC(lab_vbios_src, "LAB: node source from the VBIOS perf-entry flag (bits 14-15: 1 PLL, 2 divider, 0 divider within -2..+3 MHz else PLL), GPC main divider on the highest divider level (0 off, 1 on)");
++static uint lab_hub_div;	/* 08.12: опыт, по умолчанию выключен */
++module_param(lab_hub_div, uint, 0644);
++MODULE_PARM_DESC(lab_hub_div, "LAB experiment: take HUB2CLK from the SPPLL divider even where the VBIOS flag selects the PLL (0 off, 1 on)");
 +
 +static struct nvkm_pstate *
 +lab_cstate_pstate(struct gf100_clk *clk, struct nvkm_cstate *cstate)
@@ -1482,7 +1490,7 @@
  static int
  calc_clk(struct gf100_clk *clk, struct nvkm_cstate *cstate, int idx, int dom)
  {
-@@ -282,6 +1053,87 @@
+@@ -282,6 +1056,94 @@
  	if (!freq)
  		return 0;
  
@@ -1524,6 +1532,13 @@
 +	if (lab_vbios_src && (idx <= 0x02 || idx == 0x07 || idx == 0x08)) {
 +		struct nvkm_pstate *pstate = lab_cstate_pstate(clk, cstate);
 +		int flag = pstate ? lab_perf_flag(clk, pstate->pstate, dom) : -1;
++
++		/* LAB 08.12: опыт «хаб от делителя» — HUB2CLK берётся с делителя от SPPLL, даже если VBIOS на этом уровне велит PLL
++		 * (флаг 1); остальные узлы — по своим флагам. Вопрос опыта: зависание идёт от источника (общая PLL) или от частоты хаба. */
++		if (idx == 0x08 && READ_ONCE(lab_hub_div) && flag >= 0 && flag != 2) {
++			nvkm_info(&clk->base.subdev, "LAB calc %s: lab_hub_div — флаг VBIOS %d заменён на 2 (делитель)\n", lab_nn(idx), flag);
++			flag = 2;
++		}
 +
 +		if (flag >= 0)
 +			return lab_calc_vbios(clk, cstate, idx, dom, freq, pstate->pstate, flag);
@@ -1570,7 +1585,7 @@
  	/* first possible path, using only dividers */
  	clk0 = calc_src(clk, idx, freq, &src0, &div0);
  	clk0 = calc_div(clk, idx, clk0, freq, &div1D);
-@@ -291,7 +1143,9 @@
+@@ -291,7 +1153,9 @@
  		if (idx <= 7)
  			clk1 = calc_pll(clk, idx, freq, &info->coef);
  		else
@@ -1581,7 +1596,7 @@
  		clk1 = calc_div(clk, idx, clk1, freq, &div1P);
  	}
  
-@@ -318,6 +1172,11 @@
+@@ -318,6 +1182,11 @@
  		info->freq = clk1;
  	}
  
@@ -1593,7 +1608,7 @@
  	return 0;
  }
  
-@@ -327,6 +1186,8 @@
+@@ -327,6 +1196,8 @@
  	struct gf100_clk *clk = gf100_clk(base);
  	int ret;
  
@@ -1602,7 +1617,7 @@
  	if ((ret = calc_clk(clk, cstate, 0x00, nv_clk_src_gpc)) ||
  	    (ret = calc_clk(clk, cstate, 0x01, nv_clk_src_rop)) ||
  	    (ret = calc_clk(clk, cstate, 0x02, nv_clk_src_hubk07)) ||
-@@ -346,20 +1207,907 @@
+@@ -346,20 +1217,907 @@
  	struct gf100_clk_info *info = &clk->eng[idx];
  	struct nvkm_device *device = clk->base.subdev.device;
  	if (idx < 7 && !info->ssel) {
@@ -2513,7 +2528,7 @@
  }
  
  static void
-@@ -368,20 +2116,58 @@
+@@ -368,20 +2126,58 @@
  	struct gf100_clk_info *info = &clk->eng[idx];
  	struct nvkm_device *device = clk->base.subdev.device;
  	const u32 addr = 0x137000 + (idx * 0x20);
@@ -2575,7 +2590,7 @@
  
  			/* Enable sync mode */
  			nvkm_mask(device, addr + 0x00, 0x00000004, 0x00000004);
-@@ -390,17 +2176,106 @@
+@@ -390,17 +2186,106 @@
  }
  
  static void
@@ -2684,7 +2699,7 @@
  	}
  }
  
-@@ -409,7 +2284,17 @@
+@@ -409,7 +2294,17 @@
  {
  	struct gf100_clk_info *info = &clk->eng[idx];
  	struct nvkm_device *device = clk->base.subdev.device;
@@ -2702,7 +2717,7 @@
  }
  
  static int
-@@ -426,23 +2311,745 @@
+@@ -426,23 +2321,745 @@
  		{ gf100_clk_prog_4 }, /* final divider */
  	};
  	int i, j;
@@ -3450,7 +3465,7 @@
  }
  
  static const struct nvkm_clk_func
-@@ -461,6 +3068,7 @@
+@@ -461,6 +3078,7 @@
  		{ nv_clk_src_rop    , 0x04 },
  		{ nv_clk_src_mem    , 0x05, 0, "memory", 1000 },
  		{ nv_clk_src_vdec   , 0x06 },
@@ -3458,7 +3473,7 @@
  		{ nv_clk_src_pmu    , 0x0a },
  		{ nv_clk_src_hubk07 , 0x0b },
  		{ nv_clk_src_max }
-@@ -477,5 +3085,5 @@
+@@ -477,5 +3095,5 @@
  		return -ENOMEM;
  	*pclk = &clk->base;
  

@@ -30,6 +30,9 @@
 #          зависание. Вместе со STEPS=3. В конце ключ возвращается.
 #   HKHZ=1350000 — (28.11) то же для хаба: HUB2CLK своего PLL не имеет и идёт от PLL узла SYS2CLK, поэтому частота
 #          задаётся обоим (ключи lab_hub06_khz и lab_hub01_khz, потолок 1645000). Какие частоты встали на деле — печатается.
+#   HDIV=1620000 — (08.12, вопрос владельца) один HUB2CLK на верхнем уровне берётся с ДЕЛИТЕЛЯ (ключ lab_hub_div) на заданной
+#          частоте, кГц (ключ lab_hub01_khz; делитель от 1620 МГц даёт 1620, 1080, 810 …); SYS2CLK и его PLL — как обычно.
+#          Вопрос: зависание идёт от источника хаба (общая PLL) или от его частоты. Вместе со STEPS=3; с HKHZ не сочетается.
 #   STEPS=7 — (28.11, вопрос владельца) шина МЕДЛЕННЕЕ памяти при быстром хабе: память переводится на средний уровень
 #          (режим «только память»), затем наверх идут все узлы, кроме XBAR2CLK (он остаётся на нижней частоте).
 #   STEPS="2 3" — только две ступени (по возрастанию; ступень 4 — всегда последней)
@@ -97,6 +100,7 @@ CB="$(lv "$BOT" core)"; MB="$(lv "$BOT" memory)"; CT="$(lv "$TOP" core)"; MT="$(
 MID="${LEVELS[1]:-}"; CM="$(lv "${MID:-$BOT}" core)"
 G0="$(cat $PRM/lab_gov)"; M0="$(cat $PRM/lab_mem)"; E0="$(cat $PRM/lab_eng_mask)"; X0="$(cat $PRM/lab_xbar 2>/dev/null || echo 0)"; XBAR="${XBAR:-}"; K0="$(cat $PRM/lab_hub07_khz 2>/dev/null || echo 0)"; XKHZ="${XKHZ:-}"
 H60="$(cat $PRM/lab_hub06_khz 2>/dev/null || echo 0)"; H10="$(cat $PRM/lab_hub01_khz 2>/dev/null || echo 0)"; HKHZ="${HKHZ:-}"
+HDIV="${HDIV:-}"; HD0="$(cat $PRM/lab_hub_div 2>/dev/null || echo 0)"
 # 28.11: OKERR — строки журнала, которые ошибкой опыта не считаются (например, при шине 135 МГц регистр порта шины
 # 0x13c054 не читается, и чёрный ящик раз в секунду даёт строку об ошибке шины): OKERR='FAULT at 13c054'
 OKERR="${OKERR:-^$}"
@@ -110,6 +114,7 @@ restore() {
     # ставит узел на заданную частоту, а не на табличную (07.12, 22:09: после стоянки HKHZ=1080000 хаб остался на 1080 МГц
     # на нижнем уровне; увидели по строке «LAB hub/mem» в журнале)
     [ -n "$XKHZ" ] && w lab_hub07_khz "$K0"; [ -n "$HKHZ" ] && { w lab_hub06_khz "$H60"; w lab_hub01_khz "$H10"; }
+    [ -n "$HDIV" ] && { w lab_hub01_khz "$H10"; w lab_hub_div "$HD0"; }
     if [ "$(cat $PRM/lab_mem_only)" = Y ]; then    # ступень 4: ядро наверху, память внизу — обычный переход вернёт всё по уровню
         w lab_mem_only 0; w lab_mem 1; w lab_eng_mask 65535; pstate "$TOP"; sleep 2
     else                                            # ступени 1–3: ядро вниз всеми узлами; память и так внизу
@@ -119,7 +124,7 @@ restore() {
     # 07.12: ступень сама спускается на нижний уровень ещё при включённом ключе частоты, а повторный переход на тот же
     # уровень драйвер не выполняет — поэтому после опытов с XKHZ/HKHZ сходить на средний уровень и обратно: спуск уже без
     # ключа вернёт узлам табличные частоты
-    if [ -n "$XKHZ$HKHZ" ] && [ -n "$MID" ] && [ "$MID" != "$TOP" ] && [ "$(cat $PRM/lab_mem_only)" != Y ]; then
+    if [ -n "$XKHZ$HKHZ$HDIV" ] && [ -n "$MID" ] && [ "$MID" != "$TOP" ] && [ "$(cat $PRM/lab_mem_only)" != Y ]; then
         pstate "$MID"; sleep 3; pstate "$BOT"; sleep 3
         say "узлы возвращены на табличные частоты переходом $BOT -> $MID -> $BOT: $(ac)"
     fi
@@ -213,6 +218,11 @@ step() {
     echo "$j" | grep -q 'memory SKIPPED (lab_mem=0)' || { say "    СТОП: память не была пропущена"; return 1; }
     [ "$names" = "$low" ] || { say "    СТОП: внизу должны остаться «$low», а остались «$names»"; return 1; }
     case "$(ac)" in "$CT $MB"*) ;; *) say "    СТОП: ждали «$CT $MB»"; return 1;; esac
+    if [ -n "$HDIV" ]; then   # 08.12: опыт имеет смысл, только если хаб действительно на делителе (ssel 0) и на заданной частоте
+        say "    хаб по журналу: $(echo "$j" | grep -oE 'LAB calc HUB2CLK\([0-9a-f]+\) dom [0-9]+: want [0-9]+ got [0-9]+ ssel [0-9a-f]+ coef [0-9a-f]+ dsrc [0-9a-f]+ ddiv [0-9a-f]+ mdiv [0-9a-f]+' | tail -n 1)"
+        echo "$j" | grep -qE "LAB calc HUB2CLK\([0-9a-f]+\) dom [0-9]+: want $HDIV got $HDIV ssel 00000000 " || { say "    СТОП: хаб не встал на делитель с частотой $HDIV кГц"; return 1; }
+        case "$mux" in 137100=*) [ $(( 0x${mux#137100=} & 0x100 )) = 0 ] || { say "    СТОП: в переключателе источников бит хаба стоит (PLL): $mux"; return 1; };; esac
+    fi
     GEARS="$OUT.gears$n"; stdbuf -oL glxgears > "$GEARS" 2>&1 & GP=$!
     hold "$T"; after "$n" $? "$T" || return 1
     w lab_eng_mask 65535; pstate "$BOT"; sleep 3
@@ -291,6 +301,13 @@ if [ -n "$HKHZ" ]; then
     [[ "$HKHZ" =~ ^[0-9]+$ ]] && [ "$HKHZ" -ge 600000 ] && [ "$HKHZ" -le 1645000 ] || { say "СТОП: HKHZ — частота хаба в кГц, от 600000 до 1645000"; exit 1; }
     w lab_hub06_khz "$HKHZ"; w lab_hub01_khz "$HKHZ"
     say "частота SYS2CLK и HUB2CLK на верхнем уровне на время опыта: $HKHZ кГц (ключи lab_hub06_khz, lab_hub01_khz; были $H60, $H10)"
+fi
+if [ -n "$HDIV" ]; then
+    [ -z "$HKHZ" ] || { say "СТОП: HDIV и HKHZ вместе не задаются"; exit 1; }
+    [ -e $PRM/lab_hub_div ] || { say "СТОП: у модуля нет ключа lab_hub_div — нужна сборка от 08.12"; exit 1; }
+    [[ "$HDIV" =~ ^[0-9]+$ ]] && [ "$HDIV" -ge 600000 ] && [ "$HDIV" -le 1645000 ] || { say "СТОП: HDIV — частота хаба в кГц, от 600000 до 1645000"; exit 1; }
+    w lab_hub01_khz "$HDIV"; w lab_hub_div 1
+    say "HUB2CLK на верхнем уровне на время опыта: $HDIV кГц с делителя (ключи lab_hub01_khz, lab_hub_div; были $H10, $HD0); SYS2CLK — как обычно"
 fi
 w lab_gov 0; w lab_mem 1; w lab_eng_mask 65535; pstate "$BOT"; sleep 3
 # 28.11: если память осталась выше нижней частоты (после прерванной ступени 7 драйвер считает, что уровень уже нижний,
