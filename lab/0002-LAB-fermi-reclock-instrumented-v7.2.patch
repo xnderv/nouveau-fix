@@ -1,12 +1,14 @@
 --- a/nvkm/subdev/clk/base.c
 +++ b/nvkm/subdev/clk/base.c
-@@ -33,6 +33,126 @@
+@@ -33,6 +33,128 @@
  #include <subdev/volt.h>
  
  #include <core/option.h>
 +#include <subdev/pci.h>
 +
 +#include <linux/moduleparam.h>
++#include <linux/sched.h>
++#include <linux/pci.h>
 +
 +/* LAB: управление этапами смены режима (можно менять на ходу через
 + * /sys/module/nouveau/parameters/lab_*). */
@@ -127,7 +129,7 @@
  
  /******************************************************************************
   * misc
-@@ -156,6 +276,121 @@
+@@ -156,6 +278,121 @@
  	return NULL;
  }
  
@@ -249,7 +251,7 @@
  static int
  nvkm_cstate_prog(struct nvkm_clk *clk, struct nvkm_pstate *pstate, int cstatei)
  {
-@@ -184,22 +419,62 @@
+@@ -184,22 +421,62 @@
  	}
  
  	if (volt) {
@@ -318,7 +320,7 @@
  					   pstate->base.voltage, clk->temp, -1);
  
  		if (err && err != -ENODEV)
-@@ -213,6 +488,8 @@
+@@ -213,6 +490,8 @@
  			nvkm_error(subdev, "failed to lower fan speed: %d\n", err);
  	}
  
@@ -327,7 +329,7 @@
  	return ret;
  }
  
-@@ -266,36 +543,247 @@
+@@ -266,36 +545,285 @@
   * P-States
   *****************************************************************************/
  static int
@@ -397,6 +399,38 @@
 +	}
 +}
 +
++/* LAB 08.12 (журнал jfouquart, GF119 в ноутбуке с двумя видеоадаптерами: на части подъёмов все регистры карты несколько
++ * секунд читались единицами, а подъём запрашивал не регулятор). Только диагностика, поведение не меняется:
++ *  - lab_alive: отвечает ли карта (регистр 0 — номер чипа; единицы = карта не на шине);
++ *  - lab_pcie_diag: скорость и ширина канала PCIe по данным ядра до и после смены, регистр скорости карты, ответ карты;
++ *  - строки «LAB level request» (кто и что запросил) и «LAB level decision» (из чего сложился выбранный уровень). */
++static bool
++lab_alive(struct nvkm_clk *clk, int pstatei, const char *where)
++{
++	u32 boot0 = nvkm_rd32(clk->subdev.device, 0x000000);
++
++	if (boot0 != 0xffffffff)
++		return true;
++	nvkm_warn(&clk->subdev, "LAB alive: pstate %d, %s: the card does not answer (register 0 reads ffffffff)\n", pstatei, where);
++	return false;
++}
++
++static void
++lab_pcie_diag(struct nvkm_clk *clk, int pstatei, const char *when)
++{
++	struct nvkm_pci *pci = clk->subdev.device->pci;
++	u16 sta = 0xffff;
++	u32 r460, boot0;
++
++	if (!pci || !pci->pdev || !pci_is_pcie(pci->pdev))
++		return;
++	pcie_capability_read_word(pci->pdev, PCI_EXP_LNKSTA, &sta);
++	r460 = nvkm_pci_rd32(pci, 0x460);
++	boot0 = nvkm_rd32(clk->subdev.device, 0x000000);
++	nvkm_info(&clk->subdev, "LAB pcie: pstate %d, %s: link status %04x (speed code %u, width x%u), card speed register %08x, card %s\n",
++		  pstatei, when, sta, sta & 0xf, (sta >> 4) & 0x3f, r460, boot0 == 0xffffffff ? "DOES NOT ANSWER" : "answers");
++}
++
 +/* LAB 07.12: разрыв «HUB2CLK ÷ память» после перехода против самого большого разрыва в уровнях VBIOS этой платы.
 + * Только строка в журнал, поведение не меняется. Основание: стоянки 28.11 и 07.12 (GF114: при разрыве 12 графический
 + * блок встаёт за 12-40 с; в 817 образах Fermi разрыв внутри уровня не больше 4,0, один образ 5,4). Частоты читаются
@@ -457,6 +491,7 @@
  	clk->pstate = pstatei;
  
 -	nvkm_pcie_set_link(pci, pstate->pcie_speed, pstate->pcie_width);
++	lab_alive(clk, pstatei, "at the start of the level change");
 +	nvkm_info(subdev, "LAB pstate %d: flags pcie=%d mem=%d core=%d volt_first=%d\n",
 +		  pstatei, lab_pcie, lab_mem, lab_core, lab_volt_first);
 +	if (READ_ONCE(lab_mem_only)) {
@@ -516,7 +551,9 @@
 +		nvkm_info(subdev, "LAB pstate %d: спуск — PCIe в конце (lab_nv_pcie_late=1, как NVIDIA)\n", pstatei);
 +	} else if (lab_pcie == 1) {
 +		nvkm_info(subdev, "LAB pstate %d: pcie speed %d width %d\n", pstatei, pstate->pcie_speed, pstate->pcie_width);
++		lab_pcie_diag(clk, pstatei, "before the link speed change");
 +		nvkm_pcie_set_link(pci, pstate->pcie_speed, pstate->pcie_width);
++		lab_pcie_diag(clk, pstatei, "after the link speed change");
 +		nvkm_info(subdev, "LAB pstate %d: pcie done\n", pstatei);
 +	} else if (lab_pcie == 2 && !lab_pcie_raised) {
 +		int r = nvkm_pcie_set_link(pci, NVKM_PCIE_SPEED_5_0, pstate->pcie_width ? pstate->pcie_width : 16);
@@ -565,7 +602,9 @@
 +	}
 +	if (lab_pcie == 1 && lab_nv_pcie_late && !up && mret >= 0) {
 +		nvkm_info(subdev, "LAB pstate %d: pcie speed %d width %d (в конце спуска)\n", pstatei, pstate->pcie_speed, pstate->pcie_width);
++		lab_pcie_diag(clk, pstatei, "before the link speed change");
 +		nvkm_pcie_set_link(pci, pstate->pcie_speed, pstate->pcie_width);
++		lab_pcie_diag(clk, pstatei, "after the link speed change");
 +		nvkm_info(subdev, "LAB pstate %d: pcie done\n", pstatei);
 +	}
 +	if (lab_nv_22680 && !up)
@@ -584,12 +623,21 @@
 +			  ((u0 | u1) & 0x10) ? "НЕДОГРУЗ" : "чисто");
 +	}
 +	lab_hubmem_check(clk, pstatei);
++	lab_alive(clk, pstatei, "at the end of the level change");
 +	nvkm_info(subdev, "LAB pstate %d: done ret %d\n", pstatei, ret);
 +	return ret;
  }
  
  static void
-@@ -330,6 +818,8 @@
+@@ -324,12 +852,16 @@
+ 
+ 	nvkm_trace(subdev, "-> %d\n", pstate);
+ 	if (pstate != clk->pstate) {
++		nvkm_info(subdev, "LAB level decision: %d -> %d; power source %s; requested for AC %d, for battery %d (-1 none); automatic %d, display floor %d\n",
++			  clk->pstate, pstate, clk->pwrsrc ? "AC" : "battery", clk->ustate_ac, clk->ustate_dc, clk->astate, clk->dstate);
+ 		int ret = nvkm_pstate_prog(clk, pstate);
+ 		if (ret) {
+ 			nvkm_error(subdev, "error setting pstate %d: %d\n",
  				   pstate, ret);
  		}
  	}
@@ -598,7 +646,7 @@
  
  	wake_up_all(&clk->wait);
  }
-@@ -344,6 +834,33 @@
+@@ -344,6 +876,33 @@
  	return 0;
  }
  
@@ -632,7 +680,19 @@
  static void
  nvkm_pstate_info(struct nvkm_clk *clk, struct nvkm_pstate *pstate)
  {
-@@ -613,6 +1130,8 @@
+@@ -527,6 +1086,11 @@
+ {
+ 	int ret = nvkm_clk_ustate_update(clk, req);
+ 	if (ret >= 0) {
++		int was = pwr ? clk->ustate_ac : clk->ustate_dc;
++
++		if (ret - 2 != was)	/* 08.12: кто запросил уровень — регулятор идёт из рабочей очереди ядра, запись в файл pstate — из своей программы */
++			nvkm_info(&clk->subdev, "LAB level request: level %02x (index %d, was %d) for %s power, asked by %s[%d]\n",
++				  req, ret - 2, was, pwr ? "AC" : "battery", current->comm, task_pid_nr(current));
+ 		if (ret -= 2, pwr) clk->ustate_ac = ret;
+ 		else		   clk->ustate_dc = ret;
+ 		return nvkm_pstate_calc(clk, true);
+@@ -613,6 +1177,8 @@
  	}
  
  	nvkm_pstate_info(clk, &clk->bstate);
