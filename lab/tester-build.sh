@@ -3,7 +3,7 @@
 #   bash lab/tester-build.sh                 — fetch nouveau sources for this kernel (sparse git clone of the matching
 #                                              upstream tag from github.com/gregkh/linux, ~15 MB), apply the patches, build
 #   SRC=/path/to/linux bash lab/tester-build.sh — use your own kernel source tree instead (e.g. the one your kernel was built from)
-#   bash lab/tester-build.sh install         — then install the built module (asks for sudo), depmod, update-initramfs
+#   bash lab/tester-build.sh install         — then install the built module (asks for sudo), depmod, boot image (update-initramfs / dracut / mkinitcpio)
 #   bash lab/tester-build.sh remove          — remove the lab module again (back to your distribution's nouveau)
 # Needs: git, make, gcc, and the headers of the running kernel (Debian/Ubuntu: sudo apt install linux-headers-$(uname -r)).
 # Patches (from this repository, in this order): 0001 (channel teardown race), lab/0002 (instrumented reclocking, core
@@ -84,15 +84,23 @@ install)
     echo "Installing $KO (srcversion $(modinfo -F srcversion "$KO")) to $SLOT (sudo)"
     sudo install -D -m 644 "$KO" "$SLOT"
     sudo depmod -a "$KVER"
+    # 08.12: Arch (mkinitcpio) was missing — the boot image kept the stock nouveau, which loads before the root
+    # file system, so the installed lab module never ran (jfouquart, issue 5; a GT 730 owner by mail)
     if command -v update-initramfs >/dev/null; then sudo update-initramfs -u -k "$KVER"
-    elif command -v dracut >/dev/null; then sudo dracut -f --kver "$KVER"; fi
+    elif command -v dracut >/dev/null; then sudo dracut -f --kver "$KVER"
+    elif command -v mkinitcpio >/dev/null; then sudo mkinitcpio -P
+    else echo "!!! no boot image tool found (update-initramfs, dracut, mkinitcpio): if your boot image contains nouveau, rebuild it by hand, or the stock module will keep loading"; fi
     [ -e /etc/modprobe.d/nouveau-lab.conf ] && echo "!!! /etc/modprobe.d/nouveau-lab.conf exists — options from an earlier round override the new defaults; delete it (sudo rm /etc/modprobe.d/nouveau-lab.conf) and update the initramfs again."
     echo "=== installed. No module options are needed (see docs/TESTING-core.md). Reboot. Undo at any time: bash $0 remove"
     ;;
 remove)
     sudo rm -f "$SLOT"; sudo depmod -a "$KVER"
+    # 08.12: Arch (mkinitcpio) was missing — the boot image kept the stock nouveau, which loads before the root
+    # file system, so the installed lab module never ran (jfouquart, issue 5; a GT 730 owner by mail)
     if command -v update-initramfs >/dev/null; then sudo update-initramfs -u -k "$KVER"
-    elif command -v dracut >/dev/null; then sudo dracut -f --kver "$KVER"; fi
+    elif command -v dracut >/dev/null; then sudo dracut -f --kver "$KVER"
+    elif command -v mkinitcpio >/dev/null; then sudo mkinitcpio -P
+    else echo "!!! no boot image tool found (update-initramfs, dracut, mkinitcpio): if your boot image contains nouveau, rebuild it by hand, or the stock module will keep loading"; fi
     echo "=== lab module removed; after a reboot your distribution's nouveau is used (or delete /etc/modprobe.d/nouveau-lab.conf too)"
     ;;
 *)
