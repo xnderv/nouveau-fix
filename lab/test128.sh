@@ -47,6 +47,10 @@ finish() {
     grep -E "опыт 128|^.{8} ---|итог|журнал|стоп|СТОП|=== конец|экран|нагрузка за опыт" "$OUT" > "$OUT.sum"
 }
 trap finish EXIT
+# 07.12: OKERR — строки журнала, которые ошибкой опыта не считаются. Mesa 26.2.4 при открытии окна через Xwayland даёт
+# «gr: DATA_ERROR [INVALID_VALUE] … class 9097 mthd 0804» и на обычном модуле дистрибутива (docs/2026-12-07/hubmem-control.md):
+#   OKERR='Xwayland.*class 9097 mthd 0804'
+OKERR="${OKERR:-^$}"
 ERRPAT='Xid|FAULT|TRAP|DATA_ERROR|ТАЙМ-АУТ|не переключилась|отклон|failed to idle|SCHED_ERROR|ОСТАЛСЯ НА PLL|fifo: fault|killed|нет пути|не годится'
 say "опыт 128: $(uname -r), модуль $(cat /sys/module/nouveau/srcversion), $(sudo journalctl -k -b 0 --no-pager | grep -m1 -oE 'LAB build: .*'), загрузка $(uptime -s); $( [ "$N1" -gt 0 ] && echo "кругов $N1" || echo "до срока $UNTIL" ), частями по $CHUNK"
 say "ключи при старте: lab_mem_syncwait=$S0 lab_mem_vidmask=$V0 lab_mem_unit_ns=$(cat $PRM/lab_mem_unit_ns) lab_mem_replay=$(cat $PRM/lab_mem_replay) lab_gov=$G0 lab_nv_xbarmem=$(cat $PRM/lab_nv_xbarmem) lab_mem_line750=$(cat $PRM/lab_mem_line750)"
@@ -62,10 +66,10 @@ stuck() {
     return 0
 }
 report() {   # $1 — время начала части
-    local j e; j="$(sudo journalctl -k -b 0 --no-pager --since "$1")"; e="$(echo "$j" | grep -cE "$ERRPAT")"
-    say "    журнал: ошибок $e; шагов повтора $(echo "$j" | grep -c 'LAB replay .*: выполнен за'), с ожиданиями после 0x13d8x4: $(echo "$j" | grep -c 'ожиданий после 0x13d8x4: [1-9]'), без них: $(echo "$j" | grep -c 'ожиданий после 0x13d8x4: 0 ')"
+    local j e; j="$(sudo journalctl -k -b 0 --no-pager --since "$1")"; e="$(echo "$j" | grep -E "$ERRPAT" | grep -cvE "$OKERR")"
+    say "    журнал: строк «LAB hub/mem» $(echo "$j" | grep -c 'LAB hub/mem'), пропущено по OKERR $(echo "$j" | grep -E "$ERRPAT" | grep -cE "$OKERR"); ошибок $e; шагов повтора $(echo "$j" | grep -c 'LAB replay .*: выполнен за'), с ожиданиями после 0x13d8x4: $(echo "$j" | grep -c 'ожиданий после 0x13d8x4: [1-9]'), без них: $(echo "$j" | grep -c 'ожиданий после 0x13d8x4: 0 ')"
     say "    экран погашен: $(scr GetActive); загрузка GR сейчас $(cat $PRM/lab_perf_gr 2>/dev/null)‰"
-    [ "$e" = 0 ] || { echo "$j" | grep -E "$ERRPAT" | head -n 5 | tee -a "$OUT"; say "    стоп"; exit 1; }
+    [ "$e" = 0 ] || { echo "$j" | grep -E "$ERRPAT" | grep -vE "$OKERR" | head -n 5 | tee -a "$OUT"; say "    стоп"; exit 1; }
     if stuck; then say "    СТОП: GR занят на 100 % дольше 10 с — похоже на зависание"; exit 1; fi
 }
 rounds() {
