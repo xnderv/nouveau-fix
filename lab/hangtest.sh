@@ -21,7 +21,6 @@ if [ -z "${NIGHT_INHIBITED:-}${HANG_INHIBITED:-}" ] && command -v gnome-session-
          --reason "nouveau hangtest" bash "$0" "$@"
 fi
 HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"; PRM=/sys/module/nouveau/parameters
-"$KIT/daily/check-driver.sh" --banner 2>/dev/null   # 28.10: штатное ядро/новое ядро без драйвера
 N="${1:-60}"; [[ "$N" =~ ^[0-9]+$ ]] || { echo "Число подъёмов"; exit 1; }
 LOAD="${LOAD:-browser}"
 # 24.10 вечер: FAST=1 — частые переходы (ловить редкий тайм-аут переключателя GPC быстрее): пауза перед подъёмом 0,1–0,5 с,
@@ -67,7 +66,7 @@ finish() {
 }
 trap finish EXIT
 T0="$(date '+%Y-%m-%d %H:%M:%S')"
-{ echo "hangtest $T0: $([ "$FAST" = 1 ] && echo "БЫСТРЫЙ режим, ")уровни $LOW↔$HIGH${MID:+ (спуск через $MID)}, подъёмов $N, нагрузка $LOAD, удержание 0f ${HOLD}с, lab_gov был $GOV0, ядро $(uname -r)"
+{ echo "hangtest $T0: $([ "$FAST" = 1 ] && echo "БЫСТРЫЙ режим, ")уровни $LOW↔$HIGH${MID:+ (спуск через $MID)}, подъёмов $N, нагрузка $LOAD, удержание 0f ${HOLD}с, lab_gov был $GOV0, ядро $(uname -r), srcversion $(cat /sys/module/nouveau/srcversion 2>/dev/null || echo неизвестен)"
   echo "параметры: $(for p in lab_mem_order lab_mem_op13 lab_mem_op34 lab_mem_replay lab_pcie lab_gpc_seq; do printf '%s=%s ' $p "$(cat $PRM/$p)"; done)"
 } | tee "$LOG"; sync
 sudo sh -c "echo 0 > $PRM/lab_gov"

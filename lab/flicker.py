@@ -68,7 +68,7 @@ SETS = [x.split('=', 1) for x in os.environ.get('SET', '').split() if '=' in x]
 SAVED = {}
 for k, v in SETS:
     if not os.path.exists(f'{PRM}/{k}'):
-        sys.exit(f'Нет параметра {k} в драйвере (нужен lab.sh install новой версии)')
+        sys.exit(f'Нет параметра {k} в драйвере (нужна новая сборка LAB, см. docs/boot-recovery.md)')
     SAVED[k] = open(f'{PRM}/{k}').read().strip()
     with open(f'{PRM}/{k}', 'w') as f: f.write(v)
     say(f'ПЕРЕМЕННАЯ ОПЫТА: {k} = {open(f"{PRM}/{k}").read().strip()} (было {SAVED[k]})')

@@ -7,7 +7,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"; mkdir -p "$KIT/results"
 P=/sys/module/nouveau/parameters
-[ -e "$P/lab_gov_hot" ] || { echo "--- СТОП: в драйвере нет lab_gov_hot — нужен lab.sh install и перезагрузка"; exit 1; }
+[ -e "$P/lab_gov_hot" ] || { echo "--- СТОП: в драйвере нет lab_gov_hot — нужна новая сборка LAB по docs/boot-recovery.md и перезагрузка"; exit 1; }
 G="$(command -v glmark2-wayland || command -v glmark2 || true)"; [ -n "$G" ] || { echo "--- СТОП: нет glmark2"; exit 1; }
 sudo -v || exit 1
 PS="$(sudo sh -c 'ls /sys/kernel/debug/dri/*/pstate' | head -n1)"

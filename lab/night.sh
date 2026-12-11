@@ -27,7 +27,6 @@
 # Сухой прогон (без sudo, без карты): NIGHT_DRY=1 NIGHT_HT=заглушка NIGHT_RES=каталог NIGHT_STUCK=сек ... (см. ниже).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"; PRM=/sys/module/nouveau/parameters
-"$KIT/daily/check-driver.sh" --banner 2>/dev/null   # 28.10: штатное ядро/новое ядро без драйвера
 POWEROFF="${POWEROFF:-1}"; WAITMIN="${WAITMIN:-60}"
 FLAG="${NIGHT_FLAG:-$HOME/Home/nouveau-archive/night-poweroff.ok}"
 RES="${NIGHT_RES:-$KIT/results}"          # куда пишут hangtest и серия
@@ -45,10 +44,10 @@ if [ -z "${NIGHT_INHIBITED:-}" ]; then
 fi
 if [ "$DRY" != 1 ]; then
     for p in lab_therm_div lab_gpc_div lab_pmu_div lab_gpc_pre405 lab_nv_hubpost lab_nv_pcie_late lab_nv_hub07mem lab_gov_nv lab_volt_wait_us lab_nv_22680 lab_nv_divb lab_nv_disphold lab_mux_guard lab_mux_timeouts lab_boot_snap lab_nv_mux_release lab_nv_div_late; do
-        [ -e "$PRM/$p" ] || { echo "Нет параметра $p — загружен не тот драйвер (lab.sh install и перезагрузка)"; exit 1; }
+        [ -e "$PRM/$p" ] || { echo "Нет параметра $p — загружен не тот драйвер (загрузка нужной сборки LAB по docs/boot-recovery.md)"; exit 1; }
     done
     if { [ "${TEST:-49}" = 53 ] || [ "${TEST:-49}" = 55 ] || [ "${TEST:-49}" = 56 ]; } && [ ! -e "$PRM/lab_divb_force" ]; then
-        echo "Нет параметра lab_divb_force — для теста ${TEST} нужна новая сборка (lab.sh install и перезагрузка)"; exit 1
+        echo "Нет параметра lab_divb_force — для теста ${TEST} нужна новая сборка (загрузка нужной сборки LAB по docs/boot-recovery.md)"; exit 1
     fi
     [ "$(cat $PRM/lab_perf_ticks)" -gt 0 ] || { echo "Замеры загрузки PMU выключены (lab_perf_ticks=0) — служба gpu-autoclock не отработала"; exit 1; }
     INH="$(gdbus call --session --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager \
@@ -189,7 +188,7 @@ gov() {   # gov ИМЯ [параметр=значение ...] — регуля�
 }
 systemctl is-active -q gpu-blackbox && grep "### blackbox start" /var/log/gpu-blackbox/current.txt 2>/dev/null | tail -n1 | grep -q " v4" \
     || say "⚠ чёрный ящик не v4 или не запущен — температуры процессора в ящике не будет"
-say "серия: драйвер $(modinfo -n nouveau 2>/dev/null), ядро $(uname -r), POWEROFF=$POWEROFF WAITMIN=$WAITMIN DRY=$DRY"
+say "серия: srcversion загруженного nouveau $(cat /sys/module/nouveau/srcversion 2>/dev/null || echo неизвестен), ядро $(uname -r), POWEROFF=$POWEROFF WAITMIN=$WAITMIN DRY=$DRY"
 # 25.10: до тестов — снимок регистров этой загрузки против сохранённых снимков плохих загрузок (lab/bootsnap.sh)
 for REF in $(ls -t "$RES"/bootsnap-*-bad.txt 2>/dev/null); do
     say "снимок этой загрузки ($(uptime -s)) против $(basename "$REF"): $(bash "$HERE/bootsnap.sh" 0 "$REF" 2>&1 | tail -n 1)"
@@ -526,7 +525,7 @@ elif [ "$TEST" = 61 ]; then
 # по признаку, запас 0 мкс (lab_therm_wait_us=0), без команды. 61о — контроль (до 2 тайм-аутов, не больше 600: плохая ли
 # сессия); 61а — GPC /2 (код 2), 1500 (стоп на 5); 61б — GPC /8 (код 0xe = 14), 1500 (стоп на 5); 61в — контроль, 300 (стоп на 3).
 # Сторож и чёрный ящик обязательны: при /2 ядро в скобке идёт быстрее (900 вместо 300 МГц на спуске с 0f).
-[ -e "$PRM/lab_therm_gpc_factor" ] || { say "СТОП: в этой сборке нет ключа lab_therm_gpc_factor — нужна сборка 28.10 (lab.sh install)"; finish_night clean; }
+[ -e "$PRM/lab_therm_gpc_factor" ] || { say "СТОП: в этой сборке нет ключа lab_therm_gpc_factor — нужна сборка 28.10 (см. docs/boot-recovery.md)"; finish_night clean; }
 RUNS=600; MT00="$(mt)"; export STOPMUX=2
 run 61о 03-0f-07 $NV lab_mux_guard=1
 T0C=$(( $(mt) - MT00 )); N0C="$(grep -c 'подъём [0-9]*/' "$HTLOG")"
@@ -562,7 +561,7 @@ elif [ "$TEST" = 58 ]; then
 # ~2 мкс, но без смены значения. Лечит — дело в записи или во времени; не лечит — в смене значения.
 # 58о — контроль без ключей, до 2 тайм-аутов, не больше 600: плохая ли сессия; 58а — lab_nv_div_same=1, 1500 (стоп на 5);
 # 58б — контроль, 300 (стоп на 3).
-[ -e "$PRM/lab_nv_div_same" ] || { say "СТОП: в этой сборке нет ключа lab_nv_div_same — нужна сборка 27.10 (lab.sh install)"; finish_night clean; }
+[ -e "$PRM/lab_nv_div_same" ] || { say "СТОП: в этой сборке нет ключа lab_nv_div_same — нужна сборка 27.10 (см. docs/boot-recovery.md)"; finish_night clean; }
 RUNS=600; MT00="$(mt)"; export STOPMUX=2
 run 58о 03-0f-07 $NV lab_mux_guard=1
 T0C=$(( $(mt) - MT00 )); N0C="$(grep -c 'подъём [0-9]*/' "$HTLOG")"

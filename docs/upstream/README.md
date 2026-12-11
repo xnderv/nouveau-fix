@@ -1,5 +1,7 @@
 # Отправка в upstream
 
+Первичные разборы прогонов и переписка доступны в [снимке материалов по картам и рецензиям](https://github.com/xnderv/nouveau-fix/tree/0aed03ec3ac883e4e0b3881f77688dd000ca4394/docs/upstream). Имена старых черновиков и почтовых скриптов ниже относятся к этой ревизии.
+
 ## 0001 — гонка при удалении объекта движка (abi16)
 Файл `0001-drm-nouveau-idle-channel-before-engobj-dtor.patch` — письмо в формате `git send-email`/`git am`:
 заголовок, описание, `Signed-off-by`, diff с путями от корня ядра (без отладочной `pr_info`).
@@ -109,3 +111,8 @@ cd ~/Home/nouveau-fix && git send-email --to='Lyude Paul <lyude@redhat.com>' --t
 4. **101 вместо 101,25 МГц** — VBIOS пишет частоту делителя целыми МГц, nouveau берёт PLL (зависания при уходе с неё).
 5. **PMU на 216 вместо 202,5 МГц** — округление делителя вниз.
 Уже отправлены: 0001 (abi16), 0006 (ШИМ вентилятора) — ждём ответа.
+
+## Из журналов внешних испытаний
+
+- GTS 450 (rox4d), раунд 7. Все 10 переходов ядра прошли без тайм-аута. На уровне 0f измерены 1660,5 / 1741,5 / 1566 МГц при 1,1125 В. В предыдущем раунде совместное переключение ядра и памяти нарушило доступ к видеопамяти. [Разбор](https://github.com/xnderv/nouveau-fix/tree/0aed03ec3ac883e4e0b3881f77688dd000ca4394/docs/upstream/rox4d-issue1-reply5-draft.md) · [Обсуждение платы](https://github.com/xnderv/nouveau-fix/issues/1).
+- GTX 560 (Q0AL), Debian 6.12.113. При первом прямом переходе на верхний уровень PLL захватила частоту, но мультиплексор за 2 с не переключился. Следующие девять переходов прошли без ошибки. [Разбор](https://github.com/xnderv/nouveau-fix/tree/0aed03ec3ac883e4e0b3881f77688dd000ca4394/docs/upstream/q0al-issue2-reply5-draft.md) · [Обсуждение](https://github.com/xnderv/nouveau-fix/issues/2).

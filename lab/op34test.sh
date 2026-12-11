@@ -9,7 +9,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"; mkdir -p "$KIT/results"
 P=/sys/module/nouveau/parameters
-[ -e "$P/lab_mem_op34" ] || { echo "--- СТОП: в драйвере нет lab_mem_op34 — нужен lab.sh install и перезагрузка"; exit 1; }
+[ -e "$P/lab_mem_op34" ] || { echo "--- СТОП: в драйвере нет lab_mem_op34 — нужна новая сборка LAB по docs/boot-recovery.md и перезагрузка"; exit 1; }
 case "${1:-}" in on) V=1;; off) V=0;; *) sed -n '2,8p' "$0"; exit 1;; esac
 N="${2:-6}"
 G="$(command -v glmark2-wayland || command -v glmark2 || true)"; [ -n "$G" ] || { echo "--- СТОП: нет glmark2"; exit 1; }

@@ -103,7 +103,7 @@ Tester build (`lab/tester-build.sh`): `0001` + `lab/0002` (one of three variants
 - `0005` — HDMI AVI InfoFrame ITC (lab).
 - `0006` — the fan could drop to 3 %: the PWM duty was read back with the update bit set. **Sent upstream** 25 Oct 2026:
   [lore](https://lore.kernel.org/dri-devel/20261025101640.49779-1-xnderv@yandex.com/).
-- `archive/stable-2026-10/` — the first, board-specific driver (`0010`, DKMS) for the reference board only; retired.
+- `archive/stable-2026-10/` — the first, board-specific driver (`0010`) for the reference board only; retired.
 
 ## Where things are
 

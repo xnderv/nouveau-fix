@@ -9,7 +9,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 P=/sys/module/nouveau/parameters/lab_hdmi_itc
-[ -e "$P" ] || { echo "--- СТОП: в драйвере нет lab_hdmi_itc — нужен драйвер с патчем 0005 (lab.sh install) и перезагрузка"; exit 1; }
+[ -e "$P" ] || { echo "--- СТОП: в драйвере нет lab_hdmi_itc — нужен драйвер с патчем 0005 (см. docs/boot-recovery.md) и перезагрузка"; exit 1; }
 show() { sudo python3 "$HERE/hdmiregs.py" | grep -E 'SOR|ITC|HDMI' ; }
 blink() {
     # гасим и включаем экран через GNOME (Mutter): драйвер выключает выход и при включении шлёт пакет AVI заново

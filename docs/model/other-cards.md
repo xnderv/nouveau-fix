@@ -40,7 +40,7 @@
 - **rox4d (issue #9, 26.10)** не может снять mmiotrace драйвера 390.157 на ядре 6.18: в записи только одна поздняя карта
   памяти, без регистрового окна карты. Наш рабочий рецепт — Ubuntu 22.04 с ядром 5.15 и `trace/run-trace.sh`. Главное в
   нём: драйвер NVIDIA выгружается, включается mmiotrace, и только потом драйвер грузится заново. Черновик ответа —
-  [`../upstream/twilight0-issue9-reply-draft.md`](../upstream/twilight0-issue9-reply-draft.md).
+  [`../upstream/twilight0-issue9-reply-draft.md`](https://github.com/xnderv/nouveau-fix/blob/0aed03ec3ac883e4e0b3881f77688dd000ca4394/docs/upstream/twilight0-issue9-reply-draft.md).
 
 ## GF106 — запись драйвера 390 нашим сценарием (rox4d, 27.10.2026; класс Д, сырые данные проверены нами)
 

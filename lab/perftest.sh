@@ -12,7 +12,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"; mkdir -p "$KIT/results"
 P=/sys/module/nouveau/parameters
 LOG="$KIT/results/perftest-$(date +%Y%m%d-%H%M%S).txt"
-[ -e "$P/lab_perf_ticks" ] || { echo "--- СТОП: в драйвере нет lab_perf_ticks — нужен драйвер с патчем 0004 (lab.sh install) и перезагрузка"; exit 1; }
+[ -e "$P/lab_perf_ticks" ] || { echo "--- СТОП: в драйвере нет lab_perf_ticks — нужен драйвер с патчем 0004 (см. docs/boot-recovery.md) и перезагрузка"; exit 1; }
 ERR='nouveau.*(ERROR|FAULT|fault|timeout|TIMEOUT|wtf)'
 errs() { journalctl -k -b 0 --no-pager | grep -cE "$ERR" || true; }
 case "${1:-}" in

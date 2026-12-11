@@ -14,5 +14,4 @@
   `bash lab/safeboot.sh install MODULE.ko KERNEL` (two images by dracut, 2–4 min), then `bash lab/safeboot.sh lab`.
 - `bash lab/safeboot.sh status` — what runs now, what boots by default and next time, which kernels have a `.lab` image.
 
-The previous arrangements (pinning the kernel in GRUB, a "STABLE nouveau" fallback line, reminders on new kernels, the
-autoclock service) are in `archive/daily-2026-11/` and `archive/stable-2026-10/`.
+The [retired boot setup](https://github.com/xnderv/nouveau-fix/tree/0aed03ec3ac883e4e0b3881f77688dd000ca4394/archive) records the October and November configurations.

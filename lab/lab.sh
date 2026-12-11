@@ -1,8 +1,5 @@
 #!/bin/bash
 # ЛАБОРАТОРИЯ: опыты с частотами карты. НЕ для повседневной работы.
-#   lab.sh install   — собрать и поставить экспериментальный драйвер (исправление гонки +
-#                      разрешение смены частот + подробные сообщения "LAB ..." в журнале).
-#                      Стабильный драйвер сохраняется в резервную копию.
 #   lab.sh pstate 07 — переключить карту в режим 07 (или 0f, 03). Действует до перезагрузки.
 #                      Результат пишется в ~/Home/nouveau-fix/results/ и сразу сбрасывается на диск.
 #   lab.sh try 07 0f — ОПЫТ СО СТРАХОВКОЙ: по очереди переключает режимы и после каждого ждёт
@@ -37,17 +34,11 @@
 #   lab.sh pllcmp    — ядро на одинаковой частоте через делитель и через PLL (P = 1, 2, 3, 4).
 #   lab.sh flags     — показать текущие переключатели лабораторного драйвера.
 #   lab.sh disp 0|1|2 — как ставить на паузу вывод изображения при смене частоты памяти.
-#   lab.sh restore   — вернуть стабильный драйвер из резервной копии (потом перезагрузка).
 # Частота сама НЕ поднимается: после перезагрузки карта всегда на исходных 50 МГц.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 KIT="$(dirname "$HERE")"
-KVER="${KVER:-$(uname -r)}"   # KVER=версия перед командой — собрать под другое (новое) ядро
-KBUILD="/lib/modules/$KVER/build"
-SLOT="/lib/modules/$KVER/updates/nouveau-fix/nouveau.ko"
-BACKUP="$HOME/Home/nouveau-build/stable-$KVER-nouveau.ko"
-WORK="$HOME/Home/nouveau-build/lab-$KVER"
 
 preflight() {  # $1 = ожидаемая маска, $2..$6 = ожидаемые частоты gpc rop hub07 hub06 hub01 (кГц)
     local P=/sys/module/nouveau/parameters ok=1 a
@@ -55,14 +46,14 @@ preflight() {  # $1 = ожидаемая маска, $2..$6 = ожидаемые
             if [ "$a" = "$2" ]; then printf '  ✓ %-16s = %s\n' "$1" "$a"; else printf '  ✗ %-16s = %s (нужно %s)\n' "$1" "$a" "$2"; ok=0; fi; }
     echo "--- Проверка окружения ---"
     echo "  скрипт lab.sh: $(md5sum "$0" | cut -c1-8)"
-    if [ "$(modinfo -n nouveau)" = "$SLOT" ] && [ -e "$P/lab_gpc_khz" ]; then echo "  ✓ лабораторный драйвер загружен"; else echo "  ✗ лабораторный драйвер НЕ загружен"; ok=0; fi
+    if [ -e "$P/lab_gpc_khz" ]; then echo "  ✓ лабораторный драйвер загружен"; else echo "  ✗ лабораторный драйвер НЕ загружен"; ok=0; fi
     chk lab_mem N; chk lab_pcie 0; chk lab_core Y; chk lab_volt_first Y; chk lab_volt_min_uv 0
     chk lab_eng_mask "$1"; chk lab_gpc_khz "$2"; chk lab_rop_khz "$3"
     chk lab_hub07_khz "$4"; chk lab_hub06_khz "$5"; chk lab_hub01_khz "$6"
-    if [ -e "$P/lab_gpc_ref_khz" ]; then chk lab_gpc_ref_khz "${EXPREF:-0}"; elif [ "${EXPREF:-0}" != 0 ]; then echo "  ✗ lab_gpc_ref_khz нет в драйвере (нужен lab.sh install)"; ok=0; fi
-    if [ -e "$P/lab_gpc_coef" ]; then chk lab_gpc_coef "${EXPCOEF:-0}"; elif [ "${EXPCOEF:-0}" != 0 ]; then echo "  ✗ lab_gpc_coef нет в драйвере (нужен lab.sh install)"; ok=0; fi
-    if [ -e "$P/lab_gpc_fix" ]; then chk lab_gpc_fix "${EXPFIX:-0}"; elif [ "${EXPFIX:-0}" != 0 ]; then echo "  ✗ lab_gpc_fix нет в драйвере (нужен lab.sh install)"; ok=0; fi
-    if [ -e "$P/lab_gpc_seq" ]; then chk lab_gpc_seq "${EXPSEQ:-0}"; elif [ "${EXPSEQ:-0}" != 0 ]; then echo "  ✗ lab_gpc_seq нет в драйвере (нужен lab.sh install)"; ok=0; fi
+    if [ -e "$P/lab_gpc_ref_khz" ]; then chk lab_gpc_ref_khz "${EXPREF:-0}"; elif [ "${EXPREF:-0}" != 0 ]; then echo "  ✗ lab_gpc_ref_khz нет в драйвере (нужна новая сборка LAB по docs/boot-recovery.md)"; ok=0; fi
+    if [ -e "$P/lab_gpc_coef" ]; then chk lab_gpc_coef "${EXPCOEF:-0}"; elif [ "${EXPCOEF:-0}" != 0 ]; then echo "  ✗ lab_gpc_coef нет в драйвере (нужна новая сборка LAB по docs/boot-recovery.md)"; ok=0; fi
+    if [ -e "$P/lab_gpc_fix" ]; then chk lab_gpc_fix "${EXPFIX:-0}"; elif [ "${EXPFIX:-0}" != 0 ]; then echo "  ✗ lab_gpc_fix нет в драйвере (нужна новая сборка LAB по docs/boot-recovery.md)"; ok=0; fi
+    if [ -e "$P/lab_gpc_seq" ]; then chk lab_gpc_seq "${EXPSEQ:-0}"; elif [ "${EXPSEQ:-0}" != 0 ]; then echo "  ✗ lab_gpc_seq нет в драйвере (нужна новая сборка LAB по docs/boot-recovery.md)"; ok=0; fi
     if [ "$(sysctl -n kernel.hardlockup_panic 2>/dev/null)" = 1 ] && lsmod | grep -q '^ramoops'; then echo "  ✓ ловушка: ramoops + остановка при жёстком зависании"
     else echo "  ✗ ловушка не готова (нужно: sudo sysctl -w kernel.hardlockup_panic=1)"; ok=0; fi
     [ -z "$(sudo ls -A /var/lib/systemd/pstore 2>/dev/null)" ] || echo "  ⚠ в /var/lib/systemd/pstore лежит старый улов — сохрани его, иначе перепутаем"
@@ -73,55 +64,6 @@ preflight() {  # $1 = ожидаемая маска, $2..$6 = ожидаемые
 }
 
 case "${1:-}" in
-install)
-    # 22.11: на тестовой машине наш модуль ставится только через lab/safeboot.sh (отдельный образ, одноразовая загрузка);
-    # lab.sh install кладёт модуль в обычный образ и закрепляет ядро — это ломает безопасную загрузку по умолчанию.
-    [ "${LAB_OLD_INSTALL:-}" = 1 ] || { echo "Устарело (22.11): собери модуль (на ноутбуке быстрее) и поставь: bash lab/safeboot.sh install МОДУЛЬ.ko ЯДРО; затем bash lab/safeboot.sh lab. Старый путь: LAB_OLD_INSTALL=1"; exit 1; }
-    command -v git >/dev/null || { echo "Нет git: sudo apt install git"; exit 1; }
-    [ -e "$KBUILD/Makefile" ] || { echo "Нет заголовков ядра: sudo apt install linux-headers-$KVER"; exit 1; }
-    UPV="$(make -s -C "$KBUILD" kernelversion 2>/dev/null | tail -n 1 || true)"
-    if ! [[ "$UPV" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-        MF="/usr/src/linux-headers-${KVER%-generic}/Makefile"; [ -r "$MF" ] || MF="$KBUILD/Makefile"
-        UPV="$(awk -F' = ' '/^VERSION =/{v=$2} /^PATCHLEVEL =/{p=$2} /^SUBLEVEL =/{s=$2} END{if(v!="") print v"."p"."s}' "$MF")"
-    fi
-    TAG="v${UPV%.0}"
-    echo "=== Ядро $KVER, основа Linux $UPV"
-    rm -rf "$WORK"; mkdir -p "$WORK"
-    git clone -q --filter=blob:none --no-checkout --depth 1 --branch "$TAG" https://github.com/gregkh/linux.git "$WORK/src"
-    git -C "$WORK/src" sparse-checkout set drivers/gpu/drm/nouveau
-    git -C "$WORK/src" checkout -q
-    cp -r "$WORK/src/drivers/gpu/drm/nouveau" "$WORK/nouveau"; rm -rf "$WORK/src"
-    cd "$WORK/nouveau"
-    for P in "$KIT/patches/0001-nouveau-abi16-idle-channel-before-engobj-del.patch" "$HERE/0002-LAB-fermi-reclock-instrumented.patch" "$KIT/patches/0003-nouveau-disp-hdmi-without-scdc-below-340mhz.patch" "$KIT/patches/0004-LAB-pmu-perf-load.patch" "$KIT/patches/0005-LAB-hdmi-avi-itc.patch" "$KIT/patches/0006-nouveau-therm-mask-pwm-update-bit-on-read.patch"; do
-        if git apply --check -p1 "$P" 2>/dev/null; then git apply -p1 "$P"
-        else
-            echo "--- СТОП: $(basename "$P") не накладывается на nouveau из Linux $UPV (ядро $KVER)."
-            git apply -R --check -p1 "$P" 2>/dev/null && echo "    Похоже, это исправление УЖЕ ЕСТЬ в этой версии Linux."
-            echo "    Ничего не установлено. Покажи этот вывод ассистенту — патч нужно обновить."; exit 2
-        fi
-    done
-    echo "=== Исправление гонки + лабораторный патч + HDMI без SCDC + учёт загрузки в PMU + флаг ITC (выкл.) + чтение ШИМ вентилятора без бита 31 наложены. Собираю (несколько минут)..."
-    if ! make -C "$KBUILD" M="$WORK/nouveau" -j"$(nproc)" modules > "$WORK/build.log" 2>&1; then
-        echo "Сборка НЕ удалась, ничего не установлено. Лог: $WORK/build.log"; tail -n 20 "$WORK/build.log"; exit 3
-    fi
-    grep -q "vermagic: *$KVER " <(modinfo "$WORK/nouveau/nouveau.ko") || { echo "Собранный модуль не совпадает с ядром $KVER. Ничего не установлено."; exit 3; }
-    if [ ! -e "$BACKUP" ]; then
-        [ -e "$SLOT" ] || { echo "Нет стабильного драйвера в $SLOT. Сначала запусти ~/Home/nouveau-fix/rebuild.sh"; exit 1; }
-        cp "$SLOT" "$BACKUP"
-        echo "=== Стабильный драйвер сохранён: $BACKUP"
-    fi
-    read -r -p "Поставить ЛАБОРАТОРНЫЙ драйвер вместо стабильного? Пароль. [y/N] " ans
-    case "$ans" in y|Y|д|Д) ;; *) echo "Не ставлю."; exit 0 ;; esac
-    # 22.10: если для этого ядра стоит СТАБИЛЬНЫЙ драйвер через DKMS — снять его, чтобы в updates/ был один nouveau.ko
-    if command -v dkms >/dev/null && dkms status nouveau-gf114/1.0 -k "$KVER" 2>/dev/null | grep -q installed; then
-        sudo dkms uninstall nouveau-gf114/1.0 -k "$KVER" && echo "=== Стабильный драйвер (DKMS) для $KVER отключён; вернуть: ~/Home/nouveau-fix/archive/stable-2026-10/stable.sh install (не используется с 21.11)"
-    fi
-    sudo install -m 644 "$WORK/nouveau/nouveau.ko" "$SLOT"
-    sudo depmod -a "$KVER"; sudo update-initramfs -u -k "$KVER"
-    sudo rm -f "/var/lib/nouveau-fix/pending-$KVER" 2>/dev/null || true
-    "$KIT/archive/daily-2026-11/grub-pin.sh" "$KVER" || echo "--- Закрепить ядро $KVER в GRUB не удалось: daily/grub-pin.sh status"   # 28.10
-    echo "=== Готово. Перезагрузись. Вернуть стабильный: ~/Home/nouveau-fix/archive/stable-2026-10/stable.sh install (не используется с 21.11) (или lab.sh restore — только исправление гонки)"
-    ;;
 pstate)
     P="${2:-}"; [[ "$P" =~ ^(03|07|0f)$ ]] || { echo "Укажи режим: 03, 07 или 0f"; exit 1; }
     mkdir -p "$KIT/results"
@@ -137,7 +79,7 @@ disp)
     ;;
 flags|exp)
     PRM=/sys/module/nouveau/parameters
-    [ -e "$PRM/lab_core" ] || { echo "Лабораторный драйвер не загружен (нет $PRM/lab_core). Сначала: lab.sh install и перезагрузка."; exit 1; }
+    [ -e "$PRM/lab_core" ] || { echo "Лабораторный драйвер не загружен (нет $PRM/lab_core). Сначала: загрузка нужной сборки LAB по docs/boot-recovery.md."; exit 1; }
     if [ "$1" = flags ]; then
         for f in lab_pcie lab_mem lab_core lab_volt_first lab_disp_pause lab_eng_mask lab_volt_min_uv; do [ -e "$PRM/$f" ] && echo "$f = $(cat "$PRM/$f")"; done
         exit 0
@@ -150,7 +92,7 @@ flags|exp)
         D) F="1 1 1 1 65535 0"; D="всё: PCIe + напряжение + память + ядро";;
         *) echo "Укажи опыт: A, B, C или D"; exit 1;;
     esac
-    [ -e "$PRM/lab_eng_mask" ] || { echo "Загружен старый лабораторный драйвер без lab_eng_mask. Сначала: lab.sh install и перезагрузка."; exit 1; }
+    [ -e "$PRM/lab_eng_mask" ] || { echo "Загружен старый лабораторный драйвер без lab_eng_mask. Сначала: загрузка нужной сборки LAB по docs/boot-recovery.md."; exit 1; }
     T="${3:-0f}"; [[ "$T" =~ ^(07|0f)$ ]] || { echo "Режим опыта: 07 или 0f"; exit 1; }
     [ "$(id -u)" -eq 0 ] || exec sudo "$0" exp "$E" "$T"
     read -r PC ME CO VF EM VM <<<"$F"
@@ -210,7 +152,7 @@ try)
         trap 'kill $PM 2>/dev/null || true' EXIT
         note "Чёрный ящик: журнал пишется в /dev/pmsg0"
     fi
-    note "Опыт: режимы $* (драйвер: $(modinfo -n nouveau))"
+    note "Опыт: режимы $* (драйвер: $(cat /sys/module/nouveau/srcversion 2>/dev/null || echo неизвестен))"
     for f in /sys/module/nouveau/parameters/lab_*; do [ -e "$f" ] && note "  $(basename "$f") = $(cat "$f")"; done
     note "Исходно: $(grep '^AC' "$PS"); $(temp)"
     for P in "$@"; do
@@ -286,7 +228,7 @@ bench)
 at)
     shift; [ "$#" -ge 2 ] || { echo "Пример: lab.sh at 1080 810   (ядро и ROP в МГц; 0 = не трогать)"; exit 1; }
     PRM=/sys/module/nouveau/parameters
-    [ -e "$PRM/lab_gpc_khz" ] || { echo "Нужен новый лабораторный драйвер: lab.sh install и перезагрузка."; exit 1; }
+    [ -e "$PRM/lab_gpc_khz" ] || { echo "Нужен новый лабораторный драйвер: загрузка нужной сборки LAB по docs/boot-recovery.md."; exit 1; }
     for v in "$@"; do [[ "$v" =~ ^[0-9]+$ ]] || { echo "Частоты числами в МГц"; exit 1; }; done
     NAMES=(gpc rop hub07 hub06 hub01); BITS=(1 2 4 128 256)
     MASK=$((0xffff & ~(1|2|4|128|256)))   # все узлы, кроме ядра, ROP и hub — их включаем по запросу
@@ -311,7 +253,7 @@ at)
     for i in 0 1 2 3 4; do sudo sh -c "echo $((A[i]*1000)) > $PRM/lab_${NAMES[$i]}_khz"; done
     sudo sh -c "echo $MASK > $PRM/lab_eng_mask"
     if [ "${GPCFIX:-0}" != 0 ]; then EXPFIX="$GPCFIX"; sudo sh -c "echo $EXPFIX > $PRM/lab_gpc_fix"; echo "=== Опыт с битами PLL ядра: lab_gpc_fix = $EXPFIX"; fi
-    if [ "${GPCSEQ:-0}" != 0 ]; then [ -e "$PRM/lab_gpc_seq" ] || { echo "Нет lab_gpc_seq: нужен lab.sh install и перезагрузка"; exit 1; }; EXPSEQ="$GPCSEQ"; sudo sh -c "echo $EXPSEQ > $PRM/lab_gpc_seq"; echo "=== PLL ядра как у NVIDIA: lab_gpc_seq = $EXPSEQ"; fi
+    if [ "${GPCSEQ:-0}" != 0 ]; then [ -e "$PRM/lab_gpc_seq" ] || { echo "Нет lab_gpc_seq: нужна новая сборка LAB по docs/boot-recovery.md и перезагрузка"; exit 1; }; EXPSEQ="$GPCSEQ"; sudo sh -c "echo $EXPSEQ > $PRM/lab_gpc_seq"; echo "=== PLL ядра как у NVIDIA: lab_gpc_seq = $EXPSEQ"; fi
     if [ -n "${GPCREF:-}" ]; then EXPREF=$((GPCREF)); sudo sh -c "echo $EXPREF > $PRM/lab_gpc_ref_khz"; echo "=== PLL ядра: опора по гипотезе $GPCREF кГц"; fi
     if [ -n "${GPCCOEF:-}" ]; then EXPCOEF=$((GPCCOEF)); sudo sh -c "echo $EXPCOEF > $PRM/lab_gpc_coef"; echo "=== PLL ядра: принудительно коэффициенты $GPCCOEF"; fi
     echo "=== Шаг 2: 0f со своими частотами: ядро ${A[0]} МГц, ROP ${A[1]} МГц, hub ${A[2]}/${A[3]}/${A[4]} МГц (0 = не трогаем)"
@@ -427,7 +369,7 @@ hold)
     sudo sh -c "echo $MASK > $PRM/lab_eng_mask"
     "$0" pstate 03 >/dev/null   # сначала 03 с заводской настройкой PLL ядра
     if [ "${GPCFIX:-0}" != 0 ]; then EXPFIX="$GPCFIX"; sudo sh -c "echo $EXPFIX > $PRM/lab_gpc_fix"; echo "=== Опыт с битами PLL ядра: lab_gpc_fix = $EXPFIX"; fi
-    if [ "${GPCSEQ:-0}" != 0 ]; then [ -e "$PRM/lab_gpc_seq" ] || { echo "Нет lab_gpc_seq: нужен lab.sh install и перезагрузка"; exit 1; }; EXPSEQ="$GPCSEQ"; sudo sh -c "echo $EXPSEQ > $PRM/lab_gpc_seq"; echo "=== PLL ядра как у NVIDIA: lab_gpc_seq = $EXPSEQ"; fi
+    if [ "${GPCSEQ:-0}" != 0 ]; then [ -e "$PRM/lab_gpc_seq" ] || { echo "Нет lab_gpc_seq: нужна новая сборка LAB по docs/boot-recovery.md и перезагрузка"; exit 1; }; EXPSEQ="$GPCSEQ"; sudo sh -c "echo $EXPSEQ > $PRM/lab_gpc_seq"; echo "=== PLL ядра как у NVIDIA: lab_gpc_seq = $EXPSEQ"; fi
     if [ -n "${GPCREF:-}" ]; then EXPREF=$((GPCREF)); sudo sh -c "echo $EXPREF > $PRM/lab_gpc_ref_khz"; echo "=== PLL ядра: опора по гипотезе $GPCREF кГц"; fi
     if [ -n "${GPCCOEF:-}" ]; then EXPCOEF=$((GPCCOEF)); sudo sh -c "echo $EXPCOEF > $PRM/lab_gpc_coef"; echo "=== PLL ядра: принудительно коэффициенты $GPCCOEF"; fi
     echo "=== Держим 0f: ядро ${A[0]}, ROP ${A[1]}, hub ${A[2]}/${A[3]}/${A[4]} МГц (0 = не трогаем)"
@@ -441,7 +383,7 @@ mem07)
     # До и после — снимок регистров (только чтение, проверенные диапазоны) и сравнение с эталоном NVIDIA в 07.
     PRM=/sys/module/nouveau/parameters
     REF="$KIT/results/snap-nvidia/snap2-20261020-143554/regs.txt"
-    [ -e "$PRM/lab_mem_replay" ] || { echo "Нужен новый лабораторный драйвер (lab_mem_replay): lab.sh install и перезагрузка."; exit 1; }
+    [ -e "$PRM/lab_mem_replay" ] || { echo "Нужен новый лабораторный драйвер (lab_mem_replay): загрузка нужной сборки LAB по docs/boot-recovery.md."; exit 1; }
     [ -e "$REF" ] || { echo "Нет эталона NVIDIA: $REF"; exit 1; }
     mkdir -p "$KIT/results"; SN="$KIT/results/mem07-$(date +%Y%m%d-%H%M%S).txt"
     sudo -v
@@ -483,7 +425,7 @@ mem0f)
     # Перед этим память должна быть 324 после mem07 в ЭТОЙ загрузке. Обратно скриптом не спускаемся: возврат — перезагрузка.
     PRM=/sys/module/nouveau/parameters
     REF="$KIT/results/snap-nvidia/snap2-20261020-143554/regs.txt"
-    [ -e "$PRM/lab_mem_replay" ] || { echo "Нужен лабораторный драйвер v10: lab.sh install и перезагрузка."; exit 1; }
+    [ -e "$PRM/lab_mem_replay" ] || { echo "Нужен лабораторный драйвер v10: загрузка нужной сборки LAB по docs/boot-recovery.md."; exit 1; }
     [ -e "$REF" ] || { echo "Нет эталона NVIDIA: $REF"; exit 1; }
     NA="$(journalctl -k -b 0 --no-pager | grep -c 'LAB replay A 135->324: выполнен, ret 0' || true)"
     [ "${NA:-0}" -gt 0 ] || { echo "--- СТОП: в этой загрузке не было удачного mem07. Сначала: lab.sh mem07"; exit 1; }
@@ -721,15 +663,6 @@ pllcmp)
     done
     echo "=== Сравнение завершено ✅"; grep '^  ядро' "$LOG"
     ;;
-restore)
-    [ -e "$BACKUP" ] || { echo "Нет резервной копии $BACKUP. Стабильный драйвер можно пересобрать: ~/Home/nouveau-fix/rebuild.sh"; exit 1; }
-    if command -v dkms >/dev/null && dkms status nouveau-gf114/1.0 -k "$KVER" 2>/dev/null | grep -q installed; then
-        sudo dkms uninstall nouveau-gf114/1.0 -k "$KVER"
-    fi
-    sudo install -m 644 "$BACKUP" "$SLOT"
-    sudo depmod -a "$KVER"; sudo update-initramfs -u -k "$KVER"
-    echo "=== Стабильный драйвер возвращён. Перезагрузись и проверь: ~/Home/nouveau-fix/check.sh"
-    ;;
 *)
-    sed -n '2,42p' "$0"; exit 1 ;;
+    sed -n '2,/^set -/ { /^#/p; }' "$0"; exit 1 ;;
 esac

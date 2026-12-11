@@ -15,7 +15,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"; mkdir -p "$KIT/results"
 P=/sys/module/nouveau/parameters
-[ -e "$P/lab_gov" ] || { echo "--- СТОП: в драйвере нет lab_gov — нужен новый драйвер (lab.sh install) и перезагрузка"; exit 1; }
+[ -e "$P/lab_gov" ] || { echo "--- СТОП: в драйвере нет lab_gov — нужен новый драйвер (см. docs/boot-recovery.md) и перезагрузка"; exit 1; }
 case "${1:-}" in
 shadow)
     MIN="${2:-10}"; [[ "$MIN" =~ ^[0-9]+$ ]] || { echo "Минуты числом"; exit 1; }
