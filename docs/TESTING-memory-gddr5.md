@@ -35,10 +35,10 @@ Attach the printed archive to your issue. Include the card model, monitor connec
 
 ## Use the generator with the automatic governor
 
-On a board with working recorded transitions and a positive comparison count, you can test generated
-memory switches during ordinary use. The GTX 560 Ti in the hardware table has run this way. On a new board
-without working replay, send the comparison report above. A board that has faulted during replay needs its
-own follow-up.
+If the boot log says GDDR5 scripts can be built, you can enable generated memory switches for ordinary use.
+Mode 4 takes its targets from your VBIOS. It also works on a new board with zero recorded comparisons.
+The GTX 560 Ti in the hardware table has run generated switches. Include any previous failed transition
+on your board in your report.
 
 Save open work. After boot, check that the core governor is set to `2`, then enable GDDR5 execution for this boot:
 
@@ -49,7 +49,7 @@ echo 4 | sudo tee /sys/module/nouveau/parameters/lab_mem_g5
 
 Run your usual game or application and spend some time at idle. Let the governor select the levels. Collect
 `bash lab/tester-gddr5-report.sh` when you finish. “Generated steps completed” counts actual memory switches.
-A refused step can fall back to replay. To return to comparison mode, reboot or write `2` to `lab_mem_g5`.
+A refused generated step is logged as a transition error. To return to comparison mode, reboot or write `2` to `lab_mem_g5`.
 
 ## Optional scripted execution test on a board with working recorded transitions
 
@@ -60,7 +60,7 @@ bash lab/g5auto.sh
 bash lab/tester-gddr5-report.sh
 ```
 
-The first command pauses the governor, selects mode 4, requests levels from the card's pstate list and saves the results under `results/g5auto-*/`. It restores the memory mode at the end. On a detected failure it leaves the governor disabled. Send the archive and the run's `summary.txt` together. Check the completed and refused counts, requested and measured clocks, and whether the picture stayed normal. The full journal distinguishes a refused generated step followed by replay from a completed generated step. Keep mode 4 temporary.
+The first command pauses the governor, selects mode 4, requests levels from the card's pstate list and saves the results under `results/g5auto-*/`. It restores the memory mode at the end. On a detected failure it leaves the governor disabled. Send the archive and the run's `summary.txt` together. Check the completed and refused counts, requested and measured clocks, and whether the picture stayed normal. The full journal includes the reason for a refused step. Keep mode 4 temporary.
 
 ## Recovery and removal
 

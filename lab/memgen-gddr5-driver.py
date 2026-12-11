@@ -5,8 +5,7 @@
 # прогон), и с вызовами в коде повтора записанных скриптов: четыре стадии сухого прогона и строка при загрузке (08.12),
 # выбор скрипта для PMU (09.12, lab_mem_g5 = 1), а для исполнения по нашим правилам (09.12, lab_mem_g5 = 3) — пропуск
 # записанных записей хоста на таком шаге, наши записи после скрипта и откат наших записей, если скрипт так и не пошёл.
-# Для режима «всё делает генератор» (09.12, lab_mem_g5 = 4): свой шаг в начале смены уровня (отказ — записанные шаги
-# платы), свой указатель шага и свои записи после скрипта при исполнении, отметка в gf100_ram_init, что драйвер
+# Для режима «всё делает генератор» (09.12, lab_mem_g5 = 4): свой шаг в начале смены уровня (отказ завершает переход ошибкой), свой указатель шага и свои записи после скрипта при исполнении, отметка в gf100_ram_init, что драйвер
 # загрузил свою таблицу образцов (разовая работа после включения снова не сделана).
 # Источник блока — файлы lab/ этого хранилища; если блок в драйвере уже есть, он заменяется целиком, вызовы второй раз
 # не вставляются. Файл с вызовами ПРЕЖНЕЙ версии (сборки сухого прогона и опыта 1) не годится: нужен файл без вызовов.
@@ -19,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.expanduser('~/Home/nouveau-build/lab-vbios-src/nouveau/nvkm/subdev/fb/ramgf100.c')
 B0 = '/* =================== LAB 08.12: GDDR5 memory scripts built from the VBIOS and the register state'
 B1 = '/* =================== end of LAB: GDDR5 memory scripts built from the VBIOS =================== */\n'
-ANCHOR = 'static int\nlab_replay_calc(struct gf100_ram *ram, u32 freq)\n'
+ANCHOR = 'static int\nlab_replay_calc(struct gf100_ram *ram, u32 freq, bool generate)\n'
 
 # вызовы: (что уже должно стоять, если вставлено; что искать; на что заменить)
 HOOKS = [
@@ -42,7 +41,7 @@ HOOKS = [
      '\t\tlab_host_writes(subdev, "после скрипта", st->post, st->npost);\n'
      '\tif (ret >= 0)\n\t\tlab_g5_dry_end(subdev, st);\n\tif (ret < 0) {\n'),
     ('lab_g5_probe(ram);',
-     '\tif (lab_gen_ok && lab_mem_board != 1)\n\t\tlab_mem_board = 2;',
+     '\tif (lab_gen_device && lab_mem_board != 1)\n\t\tlab_mem_board = 2;',
      None),      # вставка после строки, см. ниже
     ('lab_g5_arm:',
      '\tst = &lab_board->steps[lab_plan[lab_plan_i]];\n\tlab_rp611 = nvkm_rd32(device, 0x611200);\n',
@@ -64,13 +63,22 @@ HOOKS = [
      '\tif (lab_armed) {\t/* LAB: calc был, prog не было — сбросить план */\n\t\tlab_armed = false;\n',
      '\tif (lab_armed) {\t/* LAB: calc был, prog не было — сбросить план */\n\t\tlab_armed = false;\n'
      '\t\tlab_g5_full_cancel(&ram->base.fb->subdev);\t/* LAB 09.12 */\n'),
-    # 09.12, lab_mem_g5 = 4: всё делает генератор. Новая смена уровня: сначала свой шаг; отказ — записанные шаги платы
+    ('base->type == NVKM_RAM_TYPE_GDDR5 && READ_ONCE(lab_mem_g5) == 4',
+     '\tif (base->type == NVKM_RAM_TYPE_DDR3 && READ_ONCE(lab_mem_gen) == 1)\n',
+     '\tif (base->type == NVKM_RAM_TYPE_GDDR5 && READ_ONCE(lab_mem_g5) == 4)\n'
+     '\t\treturn LAB_RAM_GENERATE;\n'
+     '\tif (base->type == NVKM_RAM_TYPE_DDR3 && READ_ONCE(lab_mem_gen) == 1)\n'),
+    # 09.12, lab_mem_g5 = 4: всё делает генератор. Новая смена уровня: сначала свой шаг; отказ — ошибка перехода
     ('st = lab_g5_auto_calc(ram, freq, &ret);',
      '\t\tif (lab_gen_used) {\n',
-     '\t\tif (lab_g5_ok && READ_ONCE(lab_mem_g5) == 4) {\t/* LAB 09.12: everything by the generator */\n'
+     '\t\tif (generate && ram->base.type == NVKM_RAM_TYPE_GDDR5) {\t/* LAB 09.12: everything by the generator */\n'
+     '\t\t\tif (!lab_g5_ok || lab_g5_gen.priv != device) {\n'
+     '\t\t\t\tnvkm_error(subdev, "LAB g5 auto: GDDR5 generator unavailable on this board\\n");\n'
+     '\t\t\t\treturn -EOPNOTSUPP;\n'
+     '\t\t\t}\n'
      '\t\t\tst = lab_g5_auto_calc(ram, freq, &ret);\n'
      '\t\t\tif (st)\n\t\t\t\tgoto lab_g5_arm;\n'
-     '\t\t\tif (ret != LAB_G5_AUTO_RECORDED)\n\t\t\t\treturn ret;\t/* memory runs at the wanted level */\n'
+     '\t\t\treturn ret;\t/* already at the target, or the generator refused */\n'
      '\t\t}\n'
      '\t\tif (lab_gen_used) {\n'),
     ('st = lab_g5_auto_on ? &lab_g5_astep :',

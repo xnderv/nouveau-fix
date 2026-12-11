@@ -68,6 +68,7 @@ typedef long long ktime_t;
 #define min_t(t, a, b) ((t)(a) < (t)(b) ? (t)(a) : (t)(b))
 #define module_param(a, b, c)
 #define MODULE_PARM_DESC(a, b)
+#define NVKM_RAM_TYPE_DDR3 3
 #define NVKM_RAM_TYPE_GDDR5 5
 #define ktime_get() 0
 #define ktime_us_delta(a, b) ((s64)((a) - (b)))
@@ -465,7 +466,8 @@ static void nvkm_memx_block(struct nvkm_memx *m) { (void)m; mx_add(MX_BLOCK, 0, 
 static void nvkm_memx_unblock(struct nvkm_memx *m) { (void)m; mx_add(MX_UNBLOCK, 0, 0, 0, 0); }
 
 /* то, от чего зависят вырезанные функции драйвера и чего на «карте из записи» нет */
-static bool lab_gen_ok, lab_gen_used, lab_gen_cur;
+static struct nvkm_device *lab_gen_device;
+static bool lab_gen_used, lab_gen_cur;
 static uint lab_mem_gen;
 static struct lab_step lab_gen_step;
 static int lab_memx_head = -1;
@@ -843,7 +845,8 @@ run_step(const struct lab_step *st)
 	/* как clk/base.c, lab_pstate_mem: calc, при успехе prog, затем tidy */
 	lab_plan_n = lab_plan_i = 0;
 	phase = PH_CALC;
-	ret = lab_replay_calc(&ram_obj, (u32)board_obj.lo * 1000);
+	ret = lab_replay_calc(&ram_obj, (u32)board_obj.lo * 1000,
+			      lab_ram_select_path(&ram_obj.base) == LAB_RAM_GENERATE);
 	full = lab_g5_full;
 	if (trace) {
 		fprintf(trace, "calc %d %d %u %d\n", ret, full ? 1 : 0, full ? lab_g5_fleft : 0, nglue_all - n0);
@@ -924,6 +927,7 @@ run_level(int mhz)
 	struct nvkm_subdev *sd = &fb.subdev;
 	int ret, i, n0, bad, iter = 0, kind;
 	u32 conce0;
+	enum lab_ram_path path = lab_ram_select_path(&ram_obj.base);
 
 #ifdef G5_PLAN
 	board_obj.plan = G5_PLAN;
@@ -956,7 +960,7 @@ run_level(int mhz)
 			trace_state("state0");
 		}
 		phase = PH_CALC;
-		ret = lab_replay_calc(&ram_obj, (u32)mhz * 1000);
+		ret = lab_replay_calc(&ram_obj, (u32)mhz * 1000, path == LAB_RAM_GENERATE);
 		phase = PH_NONE;
 		kind = lab_g5_auto_on ? 2 : lab_g5_full ? 1 : 0;
 		if (lab_armed && !lab_g5_auto_on)
@@ -1058,6 +1062,32 @@ run_level(int mhz)
 	printf("    [репетиция] память теперь %d МГц\n", lab_cur_mhz(&device));
 }
 
+static bool
+check_generator_selection(void)
+{
+	struct nvkm_ram base = { .type = NVKM_RAM_TYPE_DDR3 };
+	int saved_board = lab_mem_board;
+	uint saved_ddr3 = lab_mem_gen, saved_g5 = lab_mem_g5, saved_replay = lab_mem_replay;
+	bool ok = true;
+
+	lab_mem_replay = 0;
+	for (lab_mem_board = 0; lab_mem_board <= 2; lab_mem_board++) {
+		lab_mem_gen = 1;
+		lab_mem_g5 = 4;
+		base.type = NVKM_RAM_TYPE_DDR3;
+		ok &= lab_ram_select_path(&base) == LAB_RAM_GENERATE;
+		base.type = NVKM_RAM_TYPE_GDDR5;
+		ok &= lab_ram_select_path(&base) == LAB_RAM_GENERATE;
+		lab_mem_g5 = 2;
+		ok &= lab_ram_select_path(&base) == (lab_mem_board == 1 ? LAB_RAM_NATIVE : LAB_RAM_SKIP);
+	}
+	lab_mem_board = saved_board;
+	lab_mem_gen = saved_ddr3;
+	lab_mem_g5 = saved_g5;
+	lab_mem_replay = saved_replay;
+	return ok;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1067,6 +1097,10 @@ main(int argc, char **argv)
 	long n;
 	int i, steps = 0;
 
+	if (!check_generator_selection()) {
+		fprintf(stderr, "generator selection depends on the replay path\n");
+		return 3;
+	}
 	if (argc < 8) {
 		fprintf(stderr, "вызов: gluetest ОБРАЗ_VBIOS СОСТОЯНИЕ СКРИПТЫ_NVIDIA НИЗ СРЕДНИЙ ВЕРХ ШАГ [ШАГ ...]   (уровни платы в МГц; шаги — номера в таблице шагов платы, mN — ключ lab_mem_g5, LЧАСТОТА — запрос уровня, I — начало драйвера заново, cN — ключ lab_mem_g5_const)\n");
 		return 2;
@@ -1137,7 +1171,13 @@ main(int argc, char **argv)
 	board_obj.hi = atoi(argv[6]);
 	board_obj.steps = G5_STEPS;
 	board_obj.plan = emu_plan;
-	lab_board = &board_obj;
+	board_obj.tested = 1;
+	if (getenv("G5_NO_RECORDING") && (!getenv("G5_MODE") || atoi(getenv("G5_MODE")) != 4)) {
+		fprintf(stderr, "G5_NO_RECORDING requires G5_MODE=4 and level requests\n");
+		return 2;
+	}
+	lab_board = getenv("G5_NO_RECORDING") ? NULL : &board_obj;
+	lab_mem_board = lab_board ? 1 : 0;
 	if (getenv("G5_MODE"))
 		lab_mem_g5 = atoi(getenv("G5_MODE"));
 	if (getenv("G5_CONST"))
@@ -1227,6 +1267,10 @@ main(int argc, char **argv)
 			return 2;
 		}
 		next_step = k;
+		if (!lab_board) {
+			fprintf(stderr, "a recorded step needs a recording\n");
+			return 2;
+		}
 		run_step(&G5_STEPS[k]);
 		steps++;
 	}

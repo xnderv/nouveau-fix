@@ -1,6 +1,6 @@
 --- a/nvkm/subdev/clk/base.c
 +++ b/nvkm/subdev/clk/base.c
-@@ -33,6 +33,128 @@
+@@ -33,6 +33,126 @@
  #include <subdev/volt.h>
  
  #include <core/option.h>
@@ -117,8 +117,6 @@
 +module_param(lab_disp_uf_idle, int, 0444);
 +MODULE_PARM_DESC(lab_disp_uf_trans, "LAB: level switches with a display underflow during the switch (lab_disp_uf, read-only)");
 +MODULE_PARM_DESC(lab_disp_uf_idle, "LAB: display underflows seen between switches (lab_disp_uf, read-only)");
-+extern int lab_mem_board;	/* fb/ramgf100.c: 0 — для платы нет сценариев памяти */
-+extern uint lab_mem_new;	/* fb/ramgf100.c: 21.11 — память на плате с непроверенной записью (lab_mem_board == 2) */
 +extern u32 lab_clk_prog_mask;
 +extern u32 lab_mux_stuck;	/* clk/gf100.c: узлы, оставшиеся на PLL после неудачного переключения (lab_mux_guard) */
 +extern void lab_boot_snapshot(struct nvkm_clk *);	/* clk/gf100.c: снимок регистров при инициализации */
@@ -129,7 +127,7 @@
  
  /******************************************************************************
   * misc
-@@ -156,6 +278,121 @@
+@@ -156,6 +276,121 @@
  	return NULL;
  }
  
@@ -251,7 +249,16 @@
  static int
  nvkm_cstate_prog(struct nvkm_clk *clk, struct nvkm_pstate *pstate, int cstatei)
  {
-@@ -184,22 +421,62 @@
+@@ -164,7 +399,7 @@
+ 	struct nvkm_therm *therm = device->therm;
+ 	struct nvkm_volt *volt = device->volt;
+ 	struct nvkm_cstate *cstate;
+-	int ret;
++	int ret, mret = 0;
+ 
+ 	if (!list_empty(&pstate->list)) {
+ 		cstate = nvkm_cstate_get(clk, pstate, cstatei);
+@@ -184,22 +419,62 @@
  	}
  
  	if (volt) {
@@ -278,10 +285,10 @@
 +			/* шина снаружи: подъём — всё ядро вместе с XBAR, потом память; спуск — память, потом всё ядро */
 +			nvkm_info(subdev, "LAB nv_xbarmem: %s (шина снаружи памяти)\n", lab_h07_up ? "ядро вместе с XBAR, потом память" : "память, потом ядро вместе с XBAR");
 +			if (!lab_h07_up)
-+				lab_pstate_mem(clk, lab_h07_pstate, lab_h07_pstatei);
++				mret = lab_pstate_mem(clk, lab_h07_pstate, lab_h07_pstatei);
 +			ret = clk->func->prog(clk);
 +			if (lab_h07_up)
-+				lab_pstate_mem(clk, lab_h07_pstate, lab_h07_pstatei);
++				mret = lab_pstate_mem(clk, lab_h07_pstate, lab_h07_pstatei);
 +			clk->func->tidy(clk);
 +		} else if (ret == 0 && lab_h07_pstate) {
 +			u32 h07 = 1u << 2;
@@ -289,7 +296,7 @@
 +			nvkm_info(subdev, "LAB nv_hub07mem: %s\n", lab_h07_up ? "ядро без hubk07, память, hubk07" : "hubk07, память, ядро без hubk07");
 +			lab_clk_prog_mask = lab_h07_up ? ~h07 : h07;
 +			ret = clk->func->prog(clk);
-+			lab_pstate_mem(clk, lab_h07_pstate, lab_h07_pstatei);
++			mret = lab_pstate_mem(clk, lab_h07_pstate, lab_h07_pstatei);
 +			lab_clk_prog_mask = lab_h07_up ? h07 : ~h07;
 +			ret |= clk->func->prog(clk);
 +			lab_clk_prog_mask = ~0u;
@@ -320,16 +327,18 @@
  					   pstate->base.voltage, clk->temp, -1);
  
  		if (err && err != -ENODEV)
-@@ -213,6 +490,8 @@
+@@ -213,7 +488,9 @@
  			nvkm_error(subdev, "failed to lower fan speed: %d\n", err);
  	}
  
+-	return ret;
 +	if (volt)
 +		nvkm_info(subdev, "LAB voltage final: %d uV\n", nvkm_volt_get(volt));
- 	return ret;
++	return ret ? ret : mret;
  }
  
-@@ -266,14 +545,144 @@
+ static void
+@@ -266,14 +543,132 @@
   * P-States
   *****************************************************************************/
  static int
@@ -340,19 +349,7 @@
  	struct nvkm_fb *fb = subdev->device->fb;
 +	int ret = 0;
 +
-+	if (lab_mem && lab_mem_board == 0) {
-+		static bool said;
-+
-+		if (!said)
-+			nvkm_info(subdev, "LAB: для этой платы нет сценариев памяти — память остаётся на частоте VBIOS, меняется только ядро\n");
-+		said = true;
-+	} else if (lab_mem && lab_mem_board == 2 && !READ_ONCE(lab_mem_new)) {
-+		static bool said;
-+
-+		if (!said)
-+			nvkm_info(subdev, "LAB: memory reclocking is not tested live on this board - memory stays; to enable: lab_mem_new=1 (can be set at run time)\n");
-+		said = true;
-+	} else if (!lab_mem) {
++	if (!lab_mem) {
 +		nvkm_info(subdev, "LAB pstate %d: memory SKIPPED (lab_mem=0)\n", pstatei);
 +	} else if (fb && fb->ram && fb->ram->func->calc) {
 +		struct nvkm_ram *ram = fb->ram;
@@ -476,7 +473,7 @@
  
  	list_for_each_entry(pstate, &clk->states, head) {
  		if (idx++ == pstatei) {
-@@ -286,22 +695,135 @@
+@@ -286,22 +681,138 @@
  		return -EINVAL;
  
  	nvkm_debug(subdev, "setting performance state %d\n", pstatei);
@@ -590,8 +587,11 @@
 +		} else {
 +			nvkm_info(subdev, "LAB pstate %d: programming core clocks/voltage\n", pstatei);
 +			ret = nvkm_cstate_prog(clk, pstate, NVKM_CLK_CSTATE_HIGHEST);
-+			if (lab_mem_order && up)
-+				lab_pstate_mem(clk, pstate, pstatei);
++			if (lab_mem_order && up) {
++				mret = lab_pstate_mem(clk, pstate, pstatei);
++				if (!ret)
++					ret = mret;
++			}
 +		}
 +	}
 +	if (lab_pcie == 1 && lab_nv_pcie_late && !up && mret >= 0) {
@@ -623,7 +623,7 @@
  }
  
  static void
-@@ -330,12 +852,16 @@
+@@ -330,12 +841,16 @@
  
  	nvkm_trace(subdev, "-> %d\n", pstate);
  	if (pstate != clk->pstate) {
@@ -640,7 +640,7 @@
  
  	wake_up_all(&clk->wait);
  }
-@@ -350,6 +876,33 @@
+@@ -350,6 +865,33 @@
  	return 0;
  }
  
@@ -674,7 +674,7 @@
  static void
  nvkm_pstate_info(struct nvkm_clk *clk, struct nvkm_pstate *pstate)
  {
-@@ -533,6 +1086,11 @@
+@@ -533,6 +1075,11 @@
  {
  	int ret = nvkm_clk_ustate_update(clk, req);
  	if (ret >= 0) {
@@ -686,7 +686,7 @@
  		if (ret -= 2, pwr) clk->ustate_ac = ret;
  		else		   clk->ustate_dc = ret;
  		return nvkm_pstate_calc(clk, true);
-@@ -619,6 +1177,8 @@
+@@ -619,6 +1166,8 @@
  	}
  
  	nvkm_pstate_info(clk, &clk->bstate);
@@ -3565,7 +3565,22 @@
  
  struct gf100_ramfuc {
  	struct ramfuc base;
-@@ -123,6 +138,4364 @@
+@@ -96,8 +111,14 @@
+ 	struct ramfuc_reg r_0x13d8f4;
+ };
+ 
++/* Select once per level change, including intermediate steps. */
++enum lab_ram_path {
++	LAB_RAM_IDLE, LAB_RAM_SKIP, LAB_RAM_NATIVE, LAB_RAM_REPLAY, LAB_RAM_GENERATE,
++};
++
+ struct gf100_ram {
+ 	struct nvkm_ram base;
++	enum lab_ram_path path;
+ 	struct gf100_ramfuc fuc;
+ 	struct nvbios_pll refpll;
+ 	struct nvbios_pll mempll;
+@@ -123,6 +144,4376 @@
  	}
  }
  
@@ -6090,10 +6105,10 @@
 +extern int lab_memx_head;
 +/* 19.11: есть ли для этой платы записанные сценарии памяти: -1 — не Fermi/не дошли, 0 — нет (clk/base.c тогда меняет
 + * только ядро, память остаётся на частоте VBIOS), 1 — есть */
-+int lab_mem_board = -1;		/* 21.11: 2 — плата описана, но повтор памяти на ней вживую не проверен (нужен lab_mem_new) */
++static int lab_mem_board = -1;		/* 21.11: 2 — плата описана, но повтор памяти на ней вживую не проверен (нужен lab_mem_new) */
 +/* LAB 21.11: память на плате, где повтор скриптов ещё не проверен вживую (запись есть, теста нет) — только по этому ключу.
 + * Можно менять на ходу: echo 1 > /sys/module/nouveau/parameters/lab_mem_new — со следующей смены уровня память пойдёт за ним. */
-+uint lab_mem_new;
++static uint lab_mem_new;
 +module_param(lab_mem_new, uint, 0644);
 +MODULE_PARM_DESC(lab_mem_new, "LAB: also reclock memory on a board whose recorded memory scripts are not yet tested live (1 on, default 0)");
 +/* операция 0x13 (только в шаге E, аргумент 1000): пауза = аргумент × lab_mem_op13 нс.
@@ -7325,7 +7340,7 @@
 +static struct lab_g3 lab_gen;
 +static struct lab_step lab_gen_step;
 +static char lab_gen_name[48];
-+static bool lab_gen_ok;		/* the generator applies to this card (decided at load, lab_gen_probe) */
++static struct nvkm_device *lab_gen_device;		/* the generator applies to this card (decided at load, lab_gen_probe) */
 +static bool lab_gen_cur;	/* the armed step is a built one */
 +static bool lab_gen_used;	/* a built script has run since load: the software state of the recorded plans is stale */
 +static bool lab_gen_more;	/* the armed step is the first of two (divider -> PLL level -> divider) */
@@ -7714,7 +7729,7 @@
 +/* =================== end of LAB: DDR3 memory scripts built from the VBIOS =================== */
 +
 +static int
-+lab_replay_calc(struct gf100_ram *ram, u32 freq)
++lab_replay_calc(struct gf100_ram *ram, u32 freq, bool generate)
 +{
 +	struct nvkm_subdev *subdev = &ram->base.fb->subdev;
 +	struct nvkm_device *device = subdev->device;
@@ -7723,23 +7738,24 @@
 +	int ret, i;
 +
 +	if (lab_plan_i >= lab_plan_n) {
-+		int cur = lab_cur_mhz(device), t = freq / 1000, tgt;
++		int cur, t = freq / 1000, tgt;
 +
 +		lab_plan_n = lab_plan_i = 0;
 +		lab_gen_cur = false;
-+		if (lab_gen_ok) {		/* 26.11: DDR3 — the script can be built instead of replayed */
-+			u32 mode = READ_ONCE(lab_mem_gen);
-+
-+			if (mode == 1)
-+				return lab_gen_calc(ram, freq, false);
-+			if (mode) {		/* 2: build and print; the switch stays with the recorded scripts, if any */
-+				static int failed;
-+
-+				if (failed < 3 && lab_gen_calc(ram, freq, true) < 0 && ++failed == 3)
-+					nvkm_warn(subdev, "LAB gen: three builds failed - no more build attempts until the module is reloaded (lab_mem_gen=2)\n");
-+				if (!lab_board)
-+					return 0;
++		if (generate && ram->base.type == NVKM_RAM_TYPE_DDR3) {
++			if (lab_gen_device != device) {
++				nvkm_error(subdev, "LAB gen: DDR3 generator unavailable on this board\n");
++				return -EOPNOTSUPP;
 +			}
++			return lab_gen_calc(ram, freq, false);
++		}
++		if (lab_gen_device == device && READ_ONCE(lab_mem_gen) == 2) {
++			static int failed;
++
++			if (failed < 3 && lab_gen_calc(ram, freq, true) < 0 && ++failed == 3)
++				nvkm_warn(subdev, "LAB gen: three builds failed - no more build attempts until the module is reloaded (lab_mem_gen=2)\n");
++			if (!lab_board)
++				return 0;
 +		}
 +		if (lab_gen_used) {
 +			nvkm_error(subdev, "LAB replay: recorded scripts are refused after a built script has run (their plans keep their own copy of the memory state) - reload the module with lab_mem_gen=0\n");
@@ -7757,6 +7773,7 @@
 +			nvkm_error(subdev, "LAB replay: цель %d МГц не из записи (%d/%d/%d)\n", t, lab_board->lo, lab_board->mid, lab_board->hi);
 +			return -EINVAL;
 +		}
++		cur = lab_cur_mhz(device);
 +		ret = lab_board->plan(subdev, lab_board, cur, tgt, lab_plan);
 +		if (ret < 0)
 +			return ret;
@@ -7927,27 +7944,49 @@
 +}
 +/* =================== конец LAB: повтор скриптов памяти NVIDIA =================== */
 +
++static enum lab_ram_path
++lab_ram_select_path(struct nvkm_ram *base)
++{
++	if (base->type == NVKM_RAM_TYPE_DDR3 && READ_ONCE(lab_mem_gen) == 1)
++		return LAB_RAM_GENERATE;
++	if (lab_mem_board == 0 || (lab_mem_board == 2 && !READ_ONCE(lab_mem_new)))
++		return LAB_RAM_SKIP;
++	return READ_ONCE(lab_mem_replay) ? LAB_RAM_REPLAY : LAB_RAM_NATIVE;
++}
++
  int
  gf100_ram_calc(struct nvkm_ram *base, u32 freq)
  {
-@@ -142,6 +4515,16 @@
+@@ -142,6 +4533,28 @@
  	int from, mode;
  	int N1, M1, P;
  	int ret;
 +	/* LAB: сохранить значения регистров вывода изображения этой карты,
 +	 * чтобы вернуть их вместо чисел из чужой трассы. */
-+	const u32 lab_611200 = nvkm_rd32(device, 0x611200);
-+	const u32 lab_61c140 = nvkm_rd32(device, 0x61c140);
++	u32 lab_611200, lab_61c140;
 +
-+	if (lab_mem_replay)
-+		return lab_replay_calc(ram, freq);
++	if (ram->path == LAB_RAM_IDLE)
++		ram->path = lab_ram_select_path(base);
++	switch (ram->path) {
++	case LAB_RAM_GENERATE:
++		return lab_replay_calc(ram, freq, true);
++	case LAB_RAM_REPLAY:
++		return lab_replay_calc(ram, freq, false);
++	case LAB_RAM_SKIP:
++		nvkm_info(subdev, "LAB: memory stays at its current clock (no enabled recording)\n");
++		return 0;
++	default:
++		break;
++	}
 +
++	lab_611200 = nvkm_rd32(device, 0x611200);
++	lab_61c140 = nvkm_rd32(device, 0x61c140);
 +	nvkm_info(subdev, "LAB disp before reclock: 0x611200=%08x 0x61c140=%08x, pause mode %d\n",
 +		  lab_611200, lab_61c140, lab_disp_pause);
  
  	/* lookup memory config data relevant to the target frequency */
  	rammap.data = nvbios_rammapEm(bios, freq / 1000, &ver, &rammap.size,
-@@ -268,7 +4651,10 @@
+@@ -268,7 +4681,10 @@
  	ram_wr32(fuc, 0x100b0c, 0x00080012);
  // 0x00030014 // 0x00000000 // 0x02b5f070
  // 0x00030014 // 0x00010000 // 0x02b5f070
@@ -7959,7 +7998,7 @@
  // 0x00020034 // 0x0000000a
  // 0x00030020 // 0x00000001 // 0x00000000
  
-@@ -322,7 +4708,7 @@
+@@ -322,7 +4738,7 @@
  		ram_wr32(fuc, 0x10f344, 0x00600009);
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700008);
@@ -7968,7 +8007,7 @@
  		ram_wr32(fuc, 0x10f830, 0x00300017);
  		gf100_ram_train(fuc, 0x80021001);
  		gf100_ram_train(fuc, 0x80081001);
-@@ -333,7 +4719,8 @@
+@@ -333,7 +4749,8 @@
  // 0x00030020 // 0x00000000 // 0x00000000
  // 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -7978,7 +8017,7 @@
  	} else {
  		ram_wr32(fuc, 0x10f800, 0x00001800);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
-@@ -376,7 +4763,7 @@
+@@ -376,7 +4793,7 @@
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700000);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
@@ -7987,7 +8026,7 @@
  
  		gf100_ram_train(fuc, 0x800e1008);
  
-@@ -386,7 +4773,8 @@
+@@ -386,7 +4803,8 @@
  	// 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -7997,19 +8036,22 @@
  		ram_nsec(fuc, 100000);
  		ram_wr32(fuc, 0x10f9b0, 0x05313f41);
  		ram_wr32(fuc, 0x10f9b4, 0x00002f50);
-@@ -408,6 +4796,8 @@
+@@ -408,6 +4826,10 @@
  {
  	struct gf100_ram *ram = gf100_ram(base);
  	struct nvkm_device *device = ram->base.fb->subdev.device;
-+	if (lab_mem_replay)
++	if (ram->path == LAB_RAM_SKIP)
++		return 0;
++	if (ram->path == LAB_RAM_GENERATE || ram->path == LAB_RAM_REPLAY)
 +		return lab_replay_prog(ram);
  	ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
  	return 0;
  }
-@@ -416,6 +4806,12 @@
+@@ -416,6 +4838,13 @@
  gf100_ram_tidy(struct nvkm_ram *base)
  {
  	struct gf100_ram *ram = gf100_ram(base);
++	ram->path = LAB_RAM_IDLE;
 +	if (lab_armed) {	/* LAB: calc был, prog не было — сбросить план */
 +		lab_armed = false;
 +		lab_gen_cur = false;
@@ -8019,7 +8061,7 @@
  	ram_exec(&ram->fuc, false);
  }
  
-@@ -580,6 +4976,11 @@
+@@ -580,6 +5009,11 @@
  	if (ret)
  		return ret;
  
@@ -8031,12 +8073,12 @@
  	ret = nvbios_pll_parse(bios, 0x0c, &ram->refpll);
  	if (ret) {
  		nvkm_error(subdev, "mclk refpll data not found\n");
-@@ -592,6 +4993,10 @@
+@@ -592,6 +5026,10 @@
  		return ret;
  	}
  
-+	lab_gen_ok = lab_gen_probe(ram);	/* LAB 26.11: DDR3 scripts built from the VBIOS, where that applies */
-+	if (lab_gen_ok && lab_mem_board != 1)
++	lab_gen_device = lab_gen_probe(ram) ? subdev->device : NULL;	/* LAB 26.11: DDR3 scripts built from the VBIOS, where that applies */
++	if (lab_gen_device && lab_mem_board != 1)
 +		lab_mem_board = 2;		/* no recorded scripts tested live on this board: memory only with lab_mem_new=1 */
 +
  	ram->fuc.r_0x10fe20 = ramfuc_reg(0x10fe20);

@@ -43,12 +43,11 @@ Recognition alone tells you only that scripts can be built.
 
 **Choose the test for your board.** The same installer includes both generators.
 
-- **A working replay on your exact board.** By default the recorded script changes memory while the driver builds
-  a candidate script for comparison. To test generated scripts with the automatic governor, follow the
-  [DDR3 instructions](TESTING-memory-ddr3.md) or [GDDR5 instructions](TESTING-memory-gddr5.md). Leave the governor
-  in automatic mode for ordinary use. Run your usual applications, then let the card return to idle.
-- **New board, unknown memory type or a known failure.** Start with the boot log. If memory stays at its boot clock,
-  send that result. A fast hub with slow memory has stalled our GTX 560 Ti. If the journal reports
+- **The driver recognises your DDR3 or GDDR5 configuration.** To run generated memory switches,
+  follow the [DDR3 instructions](TESTING-memory-ddr3.md) or [GDDR5 instructions](TESTING-memory-gddr5.md).
+  The explicit execution mode works from the card's VBIOS and registers, including on boards without a recording.
+  Leave the governor in automatic mode, run your usual applications and then let the card return to idle.
+- **Unknown memory configuration or a failed transition.** Send the boot log and the transition messages. A fast hub with slow memory has stalled our GTX 560 Ti. If the journal reports
   `LAB hub/mem: ... outside the designed range`, end the workload and collect the log. On a board with a known
   failed transition, include its issue number in your report.
 

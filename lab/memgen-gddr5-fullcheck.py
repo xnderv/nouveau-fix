@@ -267,7 +267,10 @@ def main():
             if s['ran'] is not None: owed = None
             continue
         if not s['full']:
-            if s['level'] is not None and s.get('mode') == 4 and s.get('armed'): nrefused += 1
+            if s['level'] is not None and s.get('mode') == 4:
+                if s['calc'] < 0: nrefused += 1
+                if s.get('armed'):
+                    bad += 1; print(f'шаг {s["n"]}: режим 4 запустил записанный сценарий')
             # шаг оставлен записанным: записи связки при подготовке шага (сделала и взяла назад) в сумме ничего не меняют
             if s['calc_w']:
                 nrec_touched += 1; c = Card(s['state0'], parts); before = {r: c.get(r) for r, _ in s['calc_w']}

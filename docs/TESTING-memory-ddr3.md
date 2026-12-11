@@ -33,9 +33,9 @@ corrupted video memory. The Medion GT 630M also completed generated transitions,
 | **0** | Recorded scripts only, nothing is built. |
 
 It can be changed at run time: `echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_gen`. One exception: after a
-built script has run, going back to the recorded scripts (0 or 2) needs a module reload or a reboot. `lab_mem_new=1` is
-still what turns memory reclocking on for a board whose recording has not been tested live. Either switch takes effect
-at the next level change: the memory of the current level does not move by itself.
+built script has run, going back to the recorded scripts (0 or 2) needs a module reload or a reboot.
+Explicit generation works without a recording. The separate `lab_mem_new=1` setting opts into replay of an
+untested recording. Changes take effect at the next level change.
 
 ## Compare generated scripts
 
@@ -54,11 +54,11 @@ these out when no display is active (at its driver start, or on a GPU that drive
 them at run time. The [session log](TESTING-core.md#what-to-send) includes the data for this comparison.
 
 This step tells us whether the driver reads your VBIOS tables and the register state the way the offline check assumes.
-On a board with no recording it is the only step we ask for now: send the log first.
+On a board without a recording, the boot log shows whether the generator recognises the configuration.
 
 ## Use the generator with the automatic governor
 
-On a board with working replay, check that the core governor is set to `2`, then enable generated DDR3 scripts for this boot.
+If the boot log says DDR3 scripts can be built, check that the core governor is set to `2`, then enable generated DDR3 scripts for this boot.
 
 ```bash
 cat /sys/module/nouveau/parameters/lab_gov

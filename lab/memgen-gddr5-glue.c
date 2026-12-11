@@ -81,10 +81,8 @@
  *    a card under this driver, lab_mem_g5_const = 0 leaves them out);
  *  - what a step is for and the route, that is how many scripts and to which levels: lab_g5_route() in the core. The
  *    memory voltage fields are those of the highest level in every script (INFERRED from our board, see there);
- *  - the fallback: there is no recorded step behind a generated one. A step that cannot be built, or where something
- *    is not as expected before the script runs, is refused with our host writes taken back, and the level change is
- *    left to the recorded steps of the board where it has them (lab_replay_calc goes on to the board's plan); a board
- *    without them keeps memory where it is. The one-time work is not taken back.
+ *  - a refused step returns an error to the caller. Host writes before the script are undone;
+ *    one-time initialization stays in place.
  * A step itself goes as with lab_mem_g5 = 3: everything in mind first, one line as the last thing before a write, the
  * host writes, the read-back, the script once more from the live registers (that one goes to the PMU if it is the
  * predicted one but for the hardware's own readings), after the script the clock check and our host writes. The caller
@@ -92,7 +90,7 @@
  * full once with the registers it was built from. */
 static uint lab_mem_g5 = 2;
 module_param(lab_mem_g5, uint, 0644);
-MODULE_PARM_DESC(lab_mem_g5, "LAB: GDDR5 memory script generator: 2 dry run - at every recorded memory step build the same transition from the VBIOS and the live registers and compare it with the recording in the log, the switch itself stays with the recorded scripts (default); 1 the same, and where the built script is the recorded one word for word the PMU gets the built words (the host writes stay the recorded ones); 3 the run by our rules - our host writes and the built script instead of the recorded ones at every step after the recorded step that uploads the training patterns has run (a step where anything is not as expected goes the recorded way); 4 everything by the generator - the route, every script with its host writes and the one-time work after power-on are built from the VBIOS and the live registers, nothing is taken from a recording (a refused step leaves the level change to the recorded steps of the board); 0 off");
+MODULE_PARM_DESC(lab_mem_g5, "LAB: GDDR5 memory script generator: 2 dry run - at every recorded memory step build the same transition from the VBIOS and the live registers and compare it with the recording in the log, the switch itself stays with the recorded scripts (default); 1 the same, and where the built script is the recorded one word for word the PMU gets the built words (the host writes stay the recorded ones); 3 the run by our rules - our host writes and the built script instead of the recorded ones at every step after the recorded step that uploads the training patterns has run (a step where anything is not as expected goes the recorded way); 4 everything by the generator - the route, every script with its host writes and the one-time work after power-on are built from the VBIOS and the live registers, nothing is taken from a recording (a refused step reports an error); 0 off");
 static int lab_mem_g5_dump = 8;
 module_param(lab_mem_g5_dump, int, 0644);
 MODULE_PARM_DESC(lab_mem_g5_dump, "LAB: how many more built GDDR5 memory scripts are printed in full with the registers they were built from; printed are those that differ from the recorded ones in more than the readings of the hardware itself, each once (counts down, default 8)");
@@ -137,8 +135,6 @@ static u32 lab_g5_fdiff, lab_g5_fmemx;	/* the executed script against the predic
 static u32 lab_g5_cours, lab_g5_cearly, lab_g5_crefused;	/* steps by our rules / recorded: before the pattern
 								 * upload / because something was not as expected */
 /* lab_mem_g5 = 4, everything by the generator */
-#define LAB_G5_AUTO_RECORDED	1	/* lab_g5_auto_calc(): the step was refused and no register differs from what it held
-					 * (but for the one-time work, which stays): the recorded steps may take the change */
 static bool lab_g5_auto_on;		/* the armed step is the generator's own: lab_g5_fw holds its host writes before the
 					 * script, lab_g5_xscr the script handed to the interpreter */
 static bool lab_g5_once;		/* the one-time work after power-on has been made here since this driver's init last
@@ -837,8 +833,7 @@ lab_g5_once_list(struct lab_g5 *g, bool *rule)
 }
 
 /* The step is not made by the generator: say why. made: its host writes before the script were made already and are
- * taken back here; once: the one-time work was made in this step and stays. Returns LAB_G5_AUTO_RECORDED: but for the
- * one-time work no register differs from what it held, the level change is left to the recorded steps of the board. */
+ * taken back here; once: the one-time work was made in this step and stays. */
 static int
 lab_g5_auto_no(struct nvkm_subdev *subdev, bool made, bool once, const char *why, const char *more)
 {
@@ -846,16 +841,16 @@ lab_g5_auto_no(struct nvkm_subdev *subdev, bool made, bool once, const char *why
 
 	lab_g5_cauto_no++;
 	if (made)
-		nvkm_warn(subdev, "LAB g5 auto %s: REFUSED, no script of ours runs: %s%s%s. Asked for %u MHz. Our %u host writes before the script were taken back, the last one first (registers that do not hold again what they held: %u)%s. The level change is left to the recorded steps of the board. So far: generated %u steps, refused %u\n",
+		nvkm_warn(subdev, "LAB g5 auto %s: REFUSED, no script of ours runs: %s%s%s. Asked for %u MHz. Our %u host writes before the script were taken back, the last one first (registers that do not hold again what they held: %u)%s. So far: generated %u steps, refused %u\n",
 			  lab_g5_aname, why, more ? ": " : "", more ? more : "", lab_g5_areq, lab_g5_nfw, bad,
 			  once ? "; the one-time work made in this step stays" : "", lab_g5_cauto, lab_g5_cauto_no);
 	else
-		nvkm_warn(subdev, "LAB g5 auto %s: REFUSED, no script of ours runs: %s%s%s. Asked for %u MHz. %s. The level change is left to the recorded steps of the board. So far: generated %u steps, refused %u\n",
+		nvkm_warn(subdev, "LAB g5 auto %s: REFUSED, no script of ours runs: %s%s%s. Asked for %u MHz. %s. So far: generated %u steps, refused %u\n",
 			  lab_g5_aname, why, more ? ": " : "", more ? more : "", lab_g5_areq,
 			  once ? "The one-time work made in this step stays, no other register was written" : "No register was written",
 			  lab_g5_cauto, lab_g5_cauto_no);
 	lab_g5_nfw = 0;
-	return LAB_G5_AUTO_RECORDED;
+	return bad || lab_g5_afail ? -EIO : -EOPNOTSUPP;
 }
 
 /* the script built after our writes against the one predicted before them, difference by difference */
@@ -878,7 +873,7 @@ lab_g5_auto_diff(struct nvkm_subdev *subdev, const struct lab_g5_cmp *c)
  * notes on what was made: where memory runs is read from the registers every time.
  * Returns the step the interpreter is to read - then lab_g5_auto_on is set, our writes before the script are made and
  * the caller arms the step. Or NULL, and *ret says: 0 - memory runs at the wanted level, nothing to do;
- * LAB_G5_AUTO_RECORDED - refused, the recorded steps of the board may take the level change.
+ * a negative errno - the requested step failed.
  * Order: (1) the wanted level, where memory runs, the one-time work if it is owed, the route - all in mind;
  * (2) the step in mind: what a recorded step before left owed, the one-time work, our host writes before the script,
  * the script; (3) one line, the last thing before a register is written; (4) the writes; (5) the script once more from

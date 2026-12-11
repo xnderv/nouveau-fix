@@ -12,6 +12,7 @@
 #        плата из таблицы драйвера (по умолчанию gf114 — наша); -q — только итог и строки с отличиями.
 #   STEPS="0 1 2 3 0 1" bash lab/memgen-gddr5-gluetest.sh gf114    — свой порядок шагов (номера в таблице шагов платы):
 #        так репетиция повторяет порядок, в каком шаги шли на настоящей карте (lab/g5dry-read.py печатает его из журнала);
+#   G5_NO_RECORDING=1 G5_MODE=4 … — убрать запись платы из драйвера, запрашивать уровни по VBIOS.
 #   G5_READS=файл …   — записать в файл адреса всех регистров, которые сухой прогон прочитал (по одному в строке).
 #   G5_MODE=1 …       — ключ lab_mem_g5 = 1 (09.12): где собранный скрипт равен записанному слово в слово, скрипт PMU
 #        собирается из собранных слов. Репетиция проверяет сама: команды PMU те же, остальное в шаге не тронуто
@@ -80,14 +81,14 @@ def one(pat, what):
     return m.group(0).rstrip('\n') + '\n'
 def func(name): return one(r'^static [^\n;{]*\n' + re.escape(name) + r'\([^{;]*\)\n\{\n.*?^\}\n', 'функция ' + name)
 def var(decl): return one(r'^' + decl + r'[^;\n]*;', 'переменная ' + decl)
-drv1 = [var(r'static uint lab_mem_replay\b'), var(r'static uint lab_mem_op13\b'), var(r'static uint lab_mem_op34\b'),
+drv1 = [var(r'static int lab_mem_board'), var(r'static uint lab_mem_new'), var(r'static uint lab_mem_replay\b'), var(r'static uint lab_mem_op13\b'), var(r'static uint lab_mem_op34\b'),
         var(r'static uint lab_mem_syncwait\b'), var(r'static uint lab_mem_unit_ns\b'), var(r'static uint lab_mem_line750\b'),
         one(r'^#define LAB_LINE750_MAX \d+', 'LAB_LINE750_MAX'), var(r'static int lab_plan\['), var(r'static bool lab_armed\b'),
         var(r'static u32 lab_rp611\b'), one(r'^struct lab_board \{.*?^\};\n', 'struct lab_board'),
         var(r'static const struct lab_board \*lab_board\b'), func('lab_cur_mhz'), func('lab_611200_val'),
         one(r'^struct lab_est \{[^\n]*\};\n', 'struct lab_est'), func('lab_est_cmd'), func('lab_interp')]
 open(W + '/g5-drv1.inc', 'w', encoding='utf-8').write('\n'.join(drv1))
-drv2 = [func('lab_replay_calc'), func('lab_replay_prog')]
+drv2 = [one(r'^enum lab_ram_path \{.*?^\};\n', 'enum lab_ram_path'), func('lab_ram_select_path'), func('lab_replay_calc'), func('lab_replay_prog')]
 for need in ('lab_g5_run_pick(subdev, st)', 'lab_g5_full_cancel(subdev)', 'lab_g5_dry_begin(subdev, st)', 'if (!lab_g5_full)',
              'lab_g5_dry_script(subdev, st)', 'lab_g5_dry_post(subdev, st)', 'lab_g5_full_post(subdev, st, ret)', 'lab_g5_dry_end(subdev, st)',
              'st = lab_g5_auto_calc(ram, freq, &ret)', 'goto lab_g5_arm', 'lab_g5_arm:', 'st = lab_g5_auto_on ? &lab_g5_astep :',
@@ -99,8 +100,8 @@ pat = re.compile(r'^static const u32 lab_\w+\[\] = \{.*?^\};\n|^enum \{ LAB_\w+[
                  r'|^static const struct lab_step lab_steps_\w+\[\] = \{.*?^\};\n', re.S | re.M)
 steps = ''.join(m.group(0) for m in pat.finditer(src))
 if table not in steps or start not in steps: sys.exit('СТОП: в файле драйвера нет таблицы шагов или скрипта первого шага')
-# настоящий план нашей платы — для отказа генератора в режиме «всё делает генератор» (смена уровня уходит записанным
-# шагам); планы остальных плат держат своё состояние в переменных драйвера и в репетицию не берутся
+# настоящий план нашей платы — для проверок записанного пути
+# планы остальных плат держат своё состояние в переменных драйвера и в репетицию не берутся
 plan = ''
 if table == 'lab_steps_gf114':
     m = re.search(r'^static int\nlab_plan_gf114\([^{;]*\)\n\{\n.*?^\}\n', src, re.S | re.M)
