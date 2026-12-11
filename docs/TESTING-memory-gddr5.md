@@ -33,7 +33,25 @@ Attach the printed archive to your issue. Include the card model, monitor connec
 
 **Reading the result.** A positive “Recorded steps compared” count means the driver built candidate scripts while the recorded path switched memory. “Generated steps completed” should be zero on a fresh boot in mode 2. A board without a recorded path can report its VBIOS levels with zero comparisons. A board with a recorded path that has never been exercised may also keep memory at its boot clock. Send that report as it stands. For a first run of a recorded path see the [core guide](TESTING-core.md#memory-on-a-board-that-is-recorded-but-not-yet-run).
 
-## Optional execution test on a board with working recorded transitions
+## Use the generator with the automatic governor
+
+On a board with working recorded transitions and a positive comparison count, you can test generated
+memory switches during ordinary use. The GTX 560 Ti in the hardware table has run this way. On a new board
+without working replay, send the comparison report above. A board that has faulted during replay needs its
+own follow-up.
+
+Save open work. After boot, check that the core governor is set to `2`, then enable GDDR5 execution for this boot:
+
+```bash
+cat /sys/module/nouveau/parameters/lab_gov
+echo 4 | sudo tee /sys/module/nouveau/parameters/lab_mem_g5
+```
+
+Run your usual game or application and spend some time at idle. Let the governor select the levels. Collect
+`bash lab/tester-gddr5-report.sh` when you finish. “Generated steps completed” counts actual memory switches.
+A refused step can fall back to replay. To return to comparison mode, reboot or write `2` to `lab_mem_g5`.
+
+## Optional scripted execution test on a board with working recorded transitions
 
 Start after comparison mode has produced steps and the recorded path has worked on this board. Use one nouveau GPU for this experiment and keep a way to reboot. The following test runs generated scripts on hardware. A bad transition can cause artifacts or a freeze. Run it from the checkout with mode 2 as the starting value.
 

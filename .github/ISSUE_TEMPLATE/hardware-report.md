@@ -1,18 +1,19 @@
 ---
-name: Test report (lab build on your Fermi card)
-about: You ran the tester build (docs/TESTING-core.md) — tell us what happened
+name: Fermi reclocking test report
+about: Share a normal session, a clean run, a clock that stayed fixed or a failure
 ---
-**GPU / board** (`lspci -nn | grep -iE "vga|3d"`, vendor and model):
-**Kernel / distro:**
-**Monitors connected** (we ask for one):
 
-**Result:** works / partially / hang / no change
+**Card model, chip and memory type (if known)**
 
-**What you did** (desktop, video, games, how long):
+**Kernel, distribution and nouveau-fix revision**
 
-**Attach the kernel log** (it is partly in Russian — that's fine):
-```
-journalctl -k -b | grep -E "nouveau|LAB" > nouveau-log.txt
-cat /sys/module/nouveau/srcversion
-```
-On a GF108 card, also the file printed by `bash lab/gf108-check.sh`.
+**Monitor connection and number of displays**
+
+**What did you run, for how long, and what happened?**
+
+Include any changes you saw in core and memory clocks, display artifacts or freezes. Clean runs are welcome.
+
+**Session log**
+
+Attach the archive or log from the [tester guide](https://github.com/xnderv/nouveau-fix/blob/main/docs/TESTING-core.md#what-to-send).
+After a freeze, use the previous boot's log if available. Keep VBIOS images private.

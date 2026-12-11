@@ -1,61 +1,92 @@
-# Testing the automatic core reclocking (Fermi, November 2026)
+# Try Nouveau reclocking on your Fermi card
 
-This build changes the **core clocks automatically by load**, the way the NVIDIA driver does: up to the top level when the
-GPU is busy, down step by step when it is idle. All core clocks, sources and voltages are computed from **your card's own
-VBIOS**; nothing in it is tuned for one particular board. No service and no module options are needed.
-
-**Memory clock:** stays where your VBIOS puts it at power-on (on most boards 135 or 324 MHz), except on the boards whose
-NVIDIA memory scripts have been recorded (the table in the [README](../README.md) lists them). So on most cards you get
-the full core clock with the memory at its boot clock: a clear gain in compute-heavy work, less in memory-heavy 3D. GF108
-cards with DDR3 can go further: [TESTING-memory-ddr3.md](TESTING-memory-ddr3.md).
-
-Tested on our GTX 560 Ti (GF114): 10,000 + 17,600 core switches under load without a hang, and 900 automatic switches
-overnight without an error; and by testers on six more boards (GF106, GF108, GF119) without a hang. GF100, GF104, GF110,
-GF116 and GF117 have not run it yet — that's what we ask you for.
+This is a patched Nouveau kernel module. Use a single monitor, save your work and have a way to reboot.
+One ordinary session with your usual game or application and one kernel log are enough for a hardware report.
 
 ## Before you start
-- **Post your card report** (`bash tools/card-report.sh`, attach the output to your issue) — it helps us check your VBIOS.
-  Since 20.11 the build never sets a clock above what the VBIOS asks for: where a divider can't make the clock exactly (seen
-  on GF108), it takes the next lower one, or — like the NVIDIA driver on GF108 — feeds the hub from another PLL and checks
-  the result with the card's clock counter, falling back if that path doesn't work. The log shows it as `hub01-alt`.
-- **Already built an earlier version?** `git pull`, then build and install again (below). Builds from before 20.11 lack
-  the rule above.
-- **Use a single monitor: unplug any others.** Two or more monitors is a setup we have not tested, and we are not asking you to test it.
-- If you tested an earlier round: **delete the old options line** in `/etc/modprobe.d/nouveau-lab.conf` (or delete the
-  file). Old options override the new defaults.
-- Needs: git, make, gcc, and the headers of your running kernel (Debian/Ubuntu: `sudo apt install linux-headers-$(uname -r)`).
-  Tested to apply on Linux 6.12, 7.0, 7.2 and 7.3.
+
+You need Git, make, GCC, patch, pciutils, module tools, a kernel journal and headers for the kernel you are running.
+On Debian or Ubuntu the headers package is `linux-headers-$(uname -r)`. The tester patches have been checked on
+Linux 6.12, 7.0, 7.2 and 7.3. If you have an older tester build, review any custom Nouveau options you added for
+that build before starting. They override the defaults.
 
 ## Build and install
-```
-git clone https://github.com/xnderv/nouveau-fix.git      # or: git pull, if you have it
+
+```bash
+git clone https://github.com/xnderv/nouveau-fix.git
 cd nouveau-fix
-bash lab/tester-build.sh          # fetches nouveau for your kernel, applies the patches, builds (a few minutes)
-bash lab/tester-build.sh install  # asks for sudo; your distribution's nouveau stays untouched
+bash tools/card-report.sh
 ```
-Reboot. Undo at any time: `bash lab/tester-build.sh remove`, then reboot.
+
+For an existing checkout, run `git pull --ff-only` in it first. Check the chip in the card report against the
+[hardware table](../README.md#tested-cards). Some GeForce models, including the GT 730, also shipped with other
+GPU architectures. Keep the card-report archive containing your VBIOS private.
+
+```bash
+bash lab/tester-build.sh
+bash lab/tester-build.sh install
+```
+
+The first command builds the patched driver for the running kernel. The second asks for sudo and updates the boot
+image. Reboot into that kernel. If Secure Boot rejects the module, follow your distribution's module-signing procedure.
 
 ## Check that it runs
+
+```bash
+cat /sys/module/nouveau/parameters/lab_gov
+sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB gen:|LAB g5:|LAB hub/mem:' | tail -30
 ```
-cat /sys/module/nouveau/parameters/lab_gov          # 2 = the governor is on
-sudo sh -c 'cat /sys/kernel/debug/dri/*/pstate'     # the line starting with AC: is the current level
-journalctl -k -b | grep -E "LAB gov: ->"            # the level changes (the log text is partly in Russian — that's fine)
-```
-Open something graphical (a browser with a WebGL page, a game, glxgears) and watch the level go up; close it and wait
-15–40 s for it to come down.
+
+`LAB build` identifies the loaded tester build. A governor setting of `2` enables automatic core clock changes
+where supported. The DDR3 and GDDR5 startup messages say whether the generator recognises your hardware.
+Recognition alone tells you only that scripts can be built.
+
+**Choose the test for your board.** The same installer includes both generators.
+
+- **A working replay on your exact board.** By default the recorded script changes memory while the driver builds
+  a candidate script for comparison. To test generated scripts with the automatic governor, follow the
+  [DDR3 instructions](TESTING-memory-ddr3.md) or [GDDR5 instructions](TESTING-memory-gddr5.md). Leave the governor
+  in automatic mode for ordinary use. Run your usual applications, then let the card return to idle.
+- **New board, unknown memory type or a known failure.** Start with the boot log. If memory stays at its boot clock,
+  send that result. A fast hub with slow memory has stalled our GTX 560 Ti. If the journal reports
+  `LAB hub/mem: ... outside the designed range`, end the workload and collect the log. On a board with a known
+  failed transition, include its issue number in your report.
+
+**Check what actually changed.** While using the NVIDIA GPU and again after returning to idle, run
+`sudo sh -c 'cat /sys/kernel/debug/dri/*/pstate'` and compare the core and memory MHz on the current `AC:` line.
+The journal records the path used for each transition:
+
+| Journal entry | What happened |
+|---|---|
+| `LAB gov: ->` with `ret 0` | The automatic governor requested a level change successfully |
+| `LAB replay` with `память теперь` | A recorded script switched memory. The number is the resulting MHz |
+| `LAB gen built` with `memory at the target` | A generated DDR3 script reached its target clock |
+| `LAB g5 auto` with `memory now` | A generated GDDR5 step completed |
+| Generator detected, zero completed steps | Report the boot log even if the memory clock stayed fixed |
 
 ## What to send
-Use the computer normally for a while — an evening is plenty. Then:
+
+On GDDR5, run `bash lab/tester-gddr5-report.sh` and attach the archive it prints. For DDR3 or unknown memory, save the
+Nouveau kernel messages:
+
+```bash
+sudo journalctl -k -b --no-pager | grep -i nouveau > nouveau-log.txt
 ```
-journalctl -k -b > nouveau-$(date +%Y%m%d-%H%M).txt
-```
-and attach the file to your issue, with a word about anything odd: freezes, artifacts, black screen, fan or temperature
-behaviour. If the screen freezes, reboot and send `journalctl -k -b -1` (the previous boot) instead.
+
+After a freeze and reboot, use `bash lab/tester-gddr5-report.sh after-hang` or change `-b` to `-b -1` to collect
+the previous boot if the journal retained it. Review the file, then attach it to your existing issue or
+[open a test report](https://github.com/xnderv/nouveau-fix/issues/new?template=hardware-report.md). Include the
+board model, kernel, monitor connection, what you ran, roughly how long, and whether you saw any artifacts or freezes.
+If everything worked, say so.
+
+## Remove the tester build
+
+Run `bash lab/tester-build.sh remove` from the checkout and reboot. If you cannot reach the desktop, see
+[boot recovery](boot-recovery.md).
 
 ## Memory on a board that is recorded but not yet run
-If the [README](../README.md) table says "recorded, not yet run" for your card, the build knows the memory scripts NVIDIA's
-driver uses on your board, and keeps them off until you ask. Run the core test above first and send its log. Then, by hand
-after boot:
+For a board with a recording awaiting its first live test, the build knows the memory scripts NVIDIA's
+driver uses on your board, and keeps them off until you ask. Confirm that the recording is for your exact board and read its issue for known problems. For example, the Palit GTX 550 Ti has already faulted on this path ([report](https://github.com/xnderv/nouveau-fix/issues/7)). For a first replay test on a board awaiting one, enable it temporarily after boot:
 ```
 echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_new
 ```
