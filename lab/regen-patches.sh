@@ -29,7 +29,7 @@ fetch() {   # $1 тег → каталог up-$1 с drivers/gpu/drm/nouveau
 }
 for t in v7.0.14 v7.2.11 v7.3 v6.12.115; do fetch "$t"; done
 mk() {   # $1 основа, $2 выход, $3 файлы, $4 патчи перед основой
-  rm -rf B; cp -r "$1" B; for p in $4; do (cd B && patch -p1 -s < "$p"); done
+  rm -rf B; cp -rH "$1" B; for p in $4; do (cd B && patch -p1 -s < "$p"); done
   : > "$2"; for f in $3; do diff -u --label "a/$f" --label "b/$f" "B/$f" "$SRC/$f" >> "$2" || true; done
 }
 # 0002 и варианты: base.c в рабочем дереве = код лаборатории + три правки nouveau (как в 7.3)
@@ -37,36 +37,42 @@ mk up-v7.0.14 p2.patch "$F2" "$P1"
 mk up-v7.2.11 p2-72.patch "$F2" "$P1"
 mk up-v7.3 p2-73.patch "$F2" "$P1"
 # 0004: от 7.0.14 + 0001 + 0002 + 0003; шапка письма — из прежнего 0004
-rm -rf B4; cp -r up-v7.0.14 B4; for p in "$P1" "$W/p2.patch" "$P3"; do (cd B4 && patch -p1 -s < "$p"); done
+rm -rf B4; cp -rH up-v7.0.14 B4; for p in "$P1" "$W/p2.patch" "$P3"; do (cd B4 && patch -p1 -s < "$p"); done
 python3 - "$P4" > hdr.txt <<'EOF2'
 import sys
 s=open(sys.argv[1]).read(); i=s.find('\n--- a/'); print(s[:i+1] if i>=0 else '', end='')
 EOF2
 { cat hdr.txt; for f in $F4; do diff -u --label "a/$f" --label "b/$f" "B4/$f" "$SRC/$f" || true; done; } > p4.patch
 # проверка 1: полная цепочка = рабочее дерево
-rm -rf V; cp -r up-v7.0.14 V; for p in "$P1" "$W/p2.patch" "$P3" "$W/p4.patch" "$P5" "$P6"; do (cd V && patch -p1 -s < "$p"); done
+rm -rf V; cp -rH up-v7.0.14 V; for p in "$P1" "$W/p2.patch" "$P3" "$W/p4.patch" "$P5" "$P6"; do (cd V && patch -p1 -s < "$p"); done
 if diff -rq V "$SRC" -x '*.o' -x '*.ko' -x '*.cmd' -x '*.mod*' -x modules.order -x Module.symvers -x '.*' | grep -v "^Only in $SRC" | grep -q .; then
   echo "СТОП: полная цепочка не совпала с рабочим деревом"; diff -rq V "$SRC" -x '*.o' -x '*.ko' -x '*.cmd' -x '*.mod*' -x '.*' | grep -v "^Only in $SRC" | head; exit 1
 fi
 echo "проверка 1: полная цепочка = рабочее дерево"
+# Build the GDDR5 delta against the same replay implementation shipped by 0002.
+F7=nvkm/subdev/fb/ramgf100.c
+python3 -I "$KIT/lab/memgen-gddr5-driver.py" "$W/g5-ramgf100.c" "V/$F7"
+diff -u --label "a/$F7" --label "b/$F7" "V/$F7" "$W/g5-ramgf100.c" > p7.patch || [ "$?" -eq 1 ]
+[ -s p7.patch ]
 # проверка 2: цепочка тестировщиков на каждом ядре (выбор варианта 0002 как в tester-build.sh)
 for t in v6.12.115 v7.0.14 v7.2.11 v7.3; do
-  rm -rf T; cp -r "up-$t" T; r=""
-  for p in "$P1" CHOOSE "$W/p4.patch" "$P6"; do
+  rm -rf T; cp -rH "up-$t" T; r=""
+  for p in "$P1" CHOOSE "$W/p4.patch" "$P6" "$W/p7.patch"; do
     if [ "$p" = CHOOSE ]; then
       for c in p2.patch p2-72.patch p2-73.patch; do (cd T && patch -p1 --dry-run -s < "$W/$c" >/dev/null 2>&1) && { p="$W/$c"; break; }; done
     fi
     :
-    (cd T && patch -p1 -s < "$p" >/dev/null 2>&1) && r="$r $(basename "$p")" || { r="$r СБОЙ:$(basename "$p")"; }
+    (cd T && patch -p1 -s < "$p" >/dev/null 2>&1) && r="$r $(basename "$p")" || { echo "Failed on $t: $p"; exit 1; }
   done
   echo "проверка 2, $t:$r"
 done
 # сборка на 7.0.14 (заголовки этой машины)
-rm -rf T; cp -r up-v7.0.14 T; for p in "$P1" "$W/p2.patch" "$W/p4.patch" "$P6"; do (cd T && patch -p1 -s < "$p"); done
+rm -rf T; cp -rH up-v7.0.14 T; for p in "$P1" "$W/p2.patch" "$W/p4.patch" "$P6" "$W/p7.patch"; do (cd T && patch -p1 -s < "$p"); done
 make -C "$KHDR" M="$W/T" modules -j"$(nproc)" > build.log 2>&1 && echo "сборка 7.0: ок, srcversion $(modinfo -F srcversion T/nouveau.ko)" || { echo "СТОП: сборка"; tail -5 build.log; exit 1; }
 cp p2.patch "$KIT/lab/0002-LAB-fermi-reclock-instrumented.patch"
 cp p2-72.patch "$KIT/lab/0002-LAB-fermi-reclock-instrumented-v7.2.patch"
 cp p2-73.patch "$KIT/lab/0002-LAB-fermi-reclock-instrumented-v7.3.patch"
 cp p4.patch "$P4"
-grep -liE "/home/[a-z]|$(hostname)|$USER@" "$KIT"/lab/0002-*.patch "$P4" && { echo "СТОП: личные данные в патчах"; exit 1; } || true
+cp p7.patch "$KIT/lab/0007-LAB-gddr5-memory-generator.patch"
+grep -liE "/home/[a-z]|$(hostname)|$USER@" "$KIT"/lab/0002-*.patch "$P4" "$KIT/lab/0007-LAB-gddr5-memory-generator.patch" && { echo "СТОП: личные данные в патчах"; exit 1; } || true
 echo "патчи обновлены в репозитории"

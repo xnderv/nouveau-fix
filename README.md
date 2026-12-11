@@ -8,7 +8,7 @@ per-board tables. Small, self-contained fixes go upstream; there are no support 
 Issues may be written in Russian too. / Issues можно писать по-русски. Research notes under `docs/` (dated folders, the
 model) are in Russian — they are the lab notebook; everything a tester needs is in English.
 
-## Status (27 Nov 2026)
+## Status (11 Dec 2026)
 
 - **Core clocks change automatically by load**, the way the NVIDIA driver does it: up to the top level when the GPU is
   busy, down step by step when it's idle. The governor runs inside the driver (load is counted in the PMU firmware); no
@@ -29,6 +29,7 @@ model) are in Russian — they are the lab notebook; everything a tester needs i
   levels, also after a module reload and across suspend/resume, with no error and no corrupted video memory. By default
   the driver still builds and prints the script while the recorded one does the switch, until more boards have run it
   ([docs/TESTING-memory-ddr3.md](docs/TESTING-memory-ddr3.md)). On every other card the memory stays at the VBIOS boot clock.
+- **GDDR5 generator:** the tester build compares generated memory scripts with recorded transitions by default. On our GTX 560 Ti, the generator executed 940 transitions overnight and 42 more with the display active. Every transition matched rehearsal. See the [GDDR5 tester guide](docs/TESTING-memory-gddr5.md).
 - **Open:** one GPU fault during a memory switch on our GF114 after 6,726 clean level cycles, in our own order of steps
   (bus clock outside the memory step); a day-long run in NVIDIA's order then went 34,800 cycles without an error, and the
   hang that followed the fault matches a nouveau recovery bug for which a tester has sent a fix to the nouveau list.
@@ -73,6 +74,8 @@ evidence: [docs/deviations.md](docs/deviations.md).
 
 ## Try it
 
+**Fermi with GDDR5:** [Install, test and send a report](docs/TESTING-memory-gddr5.md).
+
 Step by step: **[docs/TESTING-core.md](docs/TESTING-core.md)**; memory on GF108 cards with DDR3:
 **[docs/TESTING-memory-ddr3.md](docs/TESTING-memory-ddr3.md)**. In short: `bash tools/card-report.sh` (read-only report of
 your card), `bash lab/tester-build.sh` (fetches nouveau for your running kernel, applies the patches, builds; checked on
@@ -104,7 +107,7 @@ values from its tables. A recording of the NVIDIA driver on your card (`trace/`,
 
 ## Patches
 
-Tester build (`lab/tester-build.sh`): `0001` + `lab/0002` (one of three variants, picked for your kernel) + `0004` + `0006`.
+Tester build (`lab/tester-build.sh`): `0001` + `lab/0002` (one of three variants, picked for your kernel) + `0004` + `0006` + `lab/0007`.
 
 - `0001` — a GPU hang when a Chromium-based app deletes an engine object while its channel is busy. **Sent upstream**
   23 Oct 2026 (v2 the same day): [lore](https://lore.kernel.org/dri-devel/20261023144219.46478-1-xnderv@yandex.com/).
@@ -112,6 +115,7 @@ Tester build (`lab/tester-build.sh`): `0001` + `lab/0002` (one of three variants
   that already have upstream's own clk fixes). Rebuilt from the lab tree by `lab/regen-patches.sh`.
 - `0003` — HDMI refused when the monitor supports SCDC and the GPU does not; fixed upstream (`1717fcc5be57`), kept for 7.0.x.
 - `0004` — load counting in the PMU firmware and the in-driver governor.
+- `lab/0007` — GDDR5 memory generator and driver hooks. The default `lab_mem_g5=2` compares at recorded steps.
 - `0005` — HDMI AVI InfoFrame ITC (lab).
 - `0006` — the fan could drop to 3 %: the PWM duty was read back with the update bit set. **Sent upstream** 25 Oct 2026:
   [lore](https://lore.kernel.org/dri-devel/20261025101640.49779-1-xnderv@yandex.com/).

@@ -7,7 +7,7 @@
 #   bash lab/tester-build.sh remove          — remove the lab module again (back to your distribution's nouveau)
 # Needs: git, make, gcc, and the headers of the running kernel (Debian/Ubuntu: sudo apt install linux-headers-$(uname -r)).
 # Patches (from this repository, in this order): 0001 (channel teardown race), lab/0002 (instrumented reclocking, core
-# clocks computed from the card's VBIOS with lab_vbios_src=1), 0004 (PMU load counters), 0006 (fan PWM read).
+# clocks computed from the card's VBIOS with lab_vbios_src=1), 0004 (PMU load counters), 0006 (fan PWM read), lab/0007 (GDDR5 memory scripts).
 # The module goes to /lib/modules/<kernel>/updates/nouveau-fix/nouveau.ko; the distribution's nouveau stays untouched.
 set -euo pipefail
 export PATH="$PATH:/usr/sbin:/sbin"   # Debian: modinfo and depmod live in /usr/sbin, not in a user PATH (sasim44, 21.11)
@@ -16,7 +16,8 @@ KVER="$(uname -r)"; KBUILD="/lib/modules/$KVER/build"
 WORK="${WORK:-$HOME/nouveau-fix-build/$KVER}"
 SLOT="/lib/modules/$KVER/updates/nouveau-fix/nouveau.ko"
 PATCHES=("$KIT/patches/0001-nouveau-abi16-idle-channel-before-engobj-del.patch" "$HERE/0002-LAB-fermi-reclock-instrumented.patch"
-         "$KIT/patches/0004-LAB-pmu-perf-load.patch" "$KIT/patches/0006-nouveau-therm-mask-pwm-update-bit-on-read.patch")
+         "$KIT/patches/0004-LAB-pmu-perf-load.patch" "$KIT/patches/0006-nouveau-therm-mask-pwm-update-bit-on-read.patch"
+         "$HERE/0007-LAB-gddr5-memory-generator.patch")
 die() { echo "STOP: $*"; exit 1; }
 
 case "${1:-build}" in
@@ -74,6 +75,7 @@ build)
     KO="$WORK/nouveau/nouveau.ko"
     VM="$(modinfo -F vermagic "$KO")"; [ "${VM%% *}" = "$KVER" ] || die "the module was not built for $KVER ($VM)"
     PRMS="$(modinfo -p "$KO")"; [[ "$PRMS" == *lab_vbios_src:* ]] || die "the built module has no lab_vbios_src parameter (old patch?)"
+    [[ "$PRMS" == *lab_mem_g5_const:* ]] || die "the built module is missing the GDDR5 generator"
     echo "=== built: $KO, srcversion $(modinfo -F srcversion "$KO"), nouveau-fix $REV (the kernel log says it at load: LAB build)"
     echo "    next: bash $0 install"
     ;;
@@ -81,6 +83,7 @@ install)
     KO="$WORK/nouveau/nouveau.ko"
     [ -e "$KO" ] || die "build first: bash $0"
     VM="$(modinfo -F vermagic "$KO")"; [ "${VM%% *}" = "$KVER" ] || die "the built module is not for the running kernel $KVER; build again"
+    [[ "$(modinfo -p "$KO")" == *lab_mem_g5_const:* ]] || die "old build without the GDDR5 generator; build again"
     echo "Installing $KO (srcversion $(modinfo -F srcversion "$KO")) to $SLOT (sudo)"
     sudo install -D -m 644 "$KO" "$SLOT"
     sudo depmod -a "$KVER"
