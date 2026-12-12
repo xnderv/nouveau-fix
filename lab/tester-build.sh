@@ -7,7 +7,8 @@
 #   bash lab/tester-build.sh remove          — remove the lab module again (back to your distribution's nouveau)
 # Needs: git, make, gcc, and the headers of the running kernel (Debian/Ubuntu: sudo apt install linux-headers-$(uname -r)).
 # Patches (from this repository, in this order): 0001 (channel teardown race), lab/0002 (instrumented reclocking, core
-# clocks computed from the card's VBIOS with lab_vbios_src=1), 0004 (PMU load counters), 0006 (fan PWM read), lab/0007 (GDDR5 memory scripts).
+# clocks computed from the card's VBIOS with lab_vbios_src=1), 0004 (PMU load counters), 0006 (fan PWM read), lab/0007 (GDDR5 memory scripts),
+# lab/0008 (pstate completion and error reporting).
 # The module goes to /lib/modules/<kernel>/updates/nouveau-fix/nouveau.ko; the distribution's nouveau stays untouched.
 set -euo pipefail
 export PATH="$PATH:/usr/sbin:/sbin"   # Debian: modinfo and depmod live in /usr/sbin, not in a user PATH (sasim44, 21.11)
@@ -17,7 +18,7 @@ WORK="${WORK:-$HOME/nouveau-fix-build/$KVER}"
 SLOT="/lib/modules/$KVER/updates/nouveau-fix/nouveau.ko"
 PATCHES=("$KIT/patches/0001-nouveau-abi16-idle-channel-before-engobj-del.patch" "$HERE/0002-LAB-fermi-reclock-instrumented.patch"
          "$KIT/patches/0004-LAB-pmu-perf-load.patch" "$KIT/patches/0006-nouveau-therm-mask-pwm-update-bit-on-read.patch"
-         "$HERE/0007-LAB-gddr5-memory-generator.patch")
+         "$HERE/0007-LAB-gddr5-memory-generator.patch" "$HERE/0008-LAB-pstate-result.patch")
 die() { echo "STOP: $*"; exit 1; }
 
 case "${1:-build}" in

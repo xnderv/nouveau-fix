@@ -1,0 +1,263 @@
+--- a/include/nvkm/subdev/clk.h
++++ b/include/nvkm/subdev/clk.h
+@@ -90,7 +90,8 @@
+ 	int state_nr;
+ 
+ 	struct work_struct work;
+-	wait_queue_head_t wait;
++	struct mutex request_lock;
++	struct nvkm_pstate_request *request;
+ 	atomic_t waiting;
+ 
+ 	int pwrsrc;
+@@ -118,6 +119,7 @@
+ };
+ 
+ int nvkm_clk_read(struct nvkm_clk *, enum nv_clk_src);
++#define NVKM_CLK_POWER_BOTH -1
+ int nvkm_clk_ustate(struct nvkm_clk *, int req, int pwr);
+ int nvkm_clk_astate(struct nvkm_clk *, int req, int rel, bool wait);
+ int nvkm_clk_dstate(struct nvkm_clk *, int req, int rel);
+--- a/nvkm/subdev/clk/base.c
++++ b/nvkm/subdev/clk/base.c
+@@ -658,6 +658,22 @@
+ 			  pstatei, hub, now / 10, now % 10, mem, tmax / 10, tmax % 10);
+ }
+ 
++/* A partially applied transition has no confirmed level. Keep the first
++ * programming error if the final accessibility check also fails. */
++static int
++lab_pstate_finish(struct nvkm_clk *clk, int pstatei, int ret)
++{
++	if (!lab_alive(clk, pstatei, "at the end of the level change")) {
++		if (!ret)
++			ret = -EIO;
++	} else {
++		lab_hubmem_check(clk, pstatei);
++	}
++	WRITE_ONCE(clk->pstate, ret ? -1 : pstatei);
++	nvkm_info(&clk->subdev, "LAB pstate %d: done ret %d\n", pstatei, ret);
++	return ret;
++}
++
+ static int
+ nvkm_pstate_prog(struct nvkm_clk *clk, int pstatei)
+ {
+@@ -683,9 +699,10 @@
+ 	nvkm_debug(subdev, "setting performance state %d\n", pstatei);
+ 	up = pstatei > clk->pstate;
+ 	was = clk->pstate;
+-	clk->pstate = pstatei;
+-
+-	lab_alive(clk, pstatei, "at the start of the level change");
++	if (!lab_alive(clk, pstatei, "at the start of the level change")) {
++		WRITE_ONCE(clk->pstate, -1);
++		return -EIO;
++	}
+ 	nvkm_info(subdev, "LAB pstate %d: flags pcie=%d mem=%d core=%d volt_first=%d\n",
+ 		  pstatei, lab_pcie, lab_mem, lab_core, lab_volt_first);
+ 	if (READ_ONCE(lab_mem_only)) {
+@@ -693,7 +710,6 @@
+ 			if (was != clk->state_nr - 1) {
+ 				nvkm_error(subdev, "LAB mem_only: включается только с верхнего уровня (сейчас %d из %d) — переход отклонён\n",
+ 					   was, clk->state_nr - 1);
+-				clk->pstate = was;
+ 				return -EINVAL;
+ 			}
+ 			lab_mo_core = was;
+@@ -701,13 +717,7 @@
+ 		}
+ 		nvkm_info(subdev, "LAB mem_only: память уровня %d -> %d (ядро и напряжение — уровня %d)\n", was, pstatei, lab_mo_core);
+ 		mret = lab_pstate_mem(clk, pstate, pstatei);
+-		if (mret < 0) {
+-			nvkm_error(subdev, "LAB mem_only: память не переключилась (%d), остаюсь на уровне %d\n", mret, was);
+-			clk->pstate = was;
+-		}
+-		lab_hubmem_check(clk, pstatei);
+-		nvkm_info(subdev, "LAB pstate %d: done ret %d (только память)\n", pstatei, mret);
+-		return mret < 0 ? mret : 0;
++		return lab_pstate_finish(clk, pstatei, min(mret, 0));
+ 	}
+ 	if (lab_mo_core >= 0) {
+ 		nvkm_info(subdev, "LAB mem_only: режим выключен — этот переход ставит ядро и напряжение по уровню\n");
+@@ -771,11 +781,8 @@
+ 			nvkm_info(subdev, "LAB pstate %d: подъём — память ПОСЛЕ ядра (lab_mem_order=1, как NVIDIA)\n", pstatei);
+ 
+ 		if (mret < 0) {
+-			/* LAB 29.10 (rox4d, GF106): память не переключилась — ядро и напряжение не трогаем, уровень остаётся прежним;
+-			 * раньше ядро уходило на 07 с 0,9625 В при памяти на 1804 МГц. */
+-			nvkm_error(subdev, "LAB pstate %d: память не переключилась (%d) — частоты ядра и напряжение не меняю, остаюсь на уровне %d\n",
+-				   pstatei, mret, was);
+-			clk->pstate = was;
++			nvkm_error(subdev, "LAB: memory level %d failed (%d), skipping core clocks\n",
++				   pstatei, mret);
+ 			ret = mret;
+ 		} else {
+ 			nvkm_info(subdev, "LAB pstate %d: programming core clocks/voltage\n", pstatei);
+@@ -809,10 +816,25 @@
+ 			  was, pstatei, lab_nv_disphold ? "с 0x610300" : "без 0x610300", uf0[0], uf0[1], u0, u1,
+ 			  ((u0 | u1) & 0x10) ? "НЕДОГРУЗ" : "чисто");
+ 	}
+-	lab_hubmem_check(clk, pstatei);
+-	lab_alive(clk, pstatei, "at the end of the level change");
+-	nvkm_info(subdev, "LAB pstate %d: done ret %d\n", pstatei, ret);
+-	return ret;
++	return lab_pstate_finish(clk, pstatei, ret);
++}
++
++/* The submitter owns this record until its clock work completes. */
++struct nvkm_pstate_request {
++	struct task_struct *caller;
++	int level, index, power;
++	int ret;
++};
++
++static void
++nvkm_pstate_set_user(struct nvkm_clk *clk, struct nvkm_pstate_request *request,
++		     int *setting, const char *supply)
++{
++	if (*setting != request->index)
++		nvkm_info(&clk->subdev, "LAB level request: level %02x (index %d, was %d) for %s power, asked by %s[%d]\n",
++			  request->level, request->index, *setting, supply,
++			  request->caller->comm, task_pid_nr(request->caller));
++	*setting = request->index;
+ }
+ 
+ static void
+@@ -820,10 +842,17 @@
+ {
+ 	struct nvkm_clk *clk = container_of(work, typeof(*clk), work);
+ 	struct nvkm_subdev *subdev = &clk->subdev;
+-	int pstate;
++	struct nvkm_pstate_request *request = xchg(&clk->request, NULL);
++	int pstate, ret = 0;
+ 
+-	if (!atomic_xchg(&clk->waiting, 0))
++	if (!atomic_xchg(&clk->waiting, 0) && !request)
+ 		return;
++	if (request && request->caller) {
++		if (request->power <= 0)
++			nvkm_pstate_set_user(clk, request, &clk->ustate_dc, "battery");
++		if (request->power != 0)
++			nvkm_pstate_set_user(clk, request, &clk->ustate_ac, "AC");
++	}
+ 	clk->pwrsrc = power_supply_is_system_supplied();
+ 
+ 	nvkm_trace(subdev, "P %d PWR %d U(AC) %d U(DC) %d A %d T %d°C D %d\n",
+@@ -843,7 +872,7 @@
+ 	if (pstate != clk->pstate) {
+ 		nvkm_info(subdev, "LAB level decision: %d -> %d; power source %s; requested for AC %d, for battery %d (-1 none); automatic %d, display floor %d\n",
+ 			  clk->pstate, pstate, clk->pwrsrc ? "AC" : "battery", clk->ustate_ac, clk->ustate_dc, clk->astate, clk->dstate);
+-		int ret = nvkm_pstate_prog(clk, pstate);
++		ret = nvkm_pstate_prog(clk, pstate);
+ 		if (ret) {
+ 			nvkm_error(subdev, "error setting pstate %d: %d\n",
+ 				   pstate, ret);
+@@ -852,16 +881,33 @@
+ 	if (atomic_xchg(&lab_vc_dirty, 0))	/* 25.11: чип перешёл порог температуры — напряжение текущего уровня */
+ 		lab_vc_apply(clk);
+ 
+-	wake_up_all(&clk->wait);
++	if (request)
++		request->ret = ret;
++}
++
++static int
++nvkm_pstate_sync(struct nvkm_clk *clk, struct nvkm_pstate_request *request)
++{
++	/* A queued power/thermal update can pick up this request too. Only the
++	 * worker that takes its pointer may write this caller's result. */
++	mutex_lock(&clk->request_lock);
++	xchg(&clk->request, request);
++	schedule_work(&clk->work);
++	flush_work(&clk->work);
++	mutex_unlock(&clk->request_lock);
++	return request->ret;
+ }
+ 
+ static int
+ nvkm_pstate_calc(struct nvkm_clk *clk, bool wait)
+ {
++	struct nvkm_pstate_request request = {};
++
++	if (wait)
++		return nvkm_pstate_sync(clk, &request);
++
+ 	atomic_set(&clk->waiting, 1);
+ 	schedule_work(&clk->work);
+-	if (wait)
+-		wait_event(clk->wait, !atomic_read(&clk->waiting));
+ 	return 0;
+ }
+ 
+@@ -1073,18 +1119,13 @@
+ int
+ nvkm_clk_ustate(struct nvkm_clk *clk, int req, int pwr)
+ {
++	struct nvkm_pstate_request request = { .caller = current, .level = req, .power = pwr };
+ 	int ret = nvkm_clk_ustate_update(clk, req);
+-	if (ret >= 0) {
+-		int was = pwr ? clk->ustate_ac : clk->ustate_dc;
+ 
+-		if (ret - 2 != was)	/* 08.12: кто запросил уровень — регулятор идёт из рабочей очереди ядра, запись в файл pstate — из своей программы */
+-			nvkm_info(&clk->subdev, "LAB level request: level %02x (index %d, was %d) for %s power, asked by %s[%d]\n",
+-				  req, ret - 2, was, pwr ? "AC" : "battery", current->comm, task_pid_nr(current));
+-		if (ret -= 2, pwr) clk->ustate_ac = ret;
+-		else		   clk->ustate_dc = ret;
+-		return nvkm_pstate_calc(clk, true);
+-	}
+-	return ret;
++	if (ret < 0)
++		return ret;
++	request.index = ret - 2;
++	return nvkm_pstate_sync(clk, &request);
+ }
+ 
+ int
+@@ -1232,7 +1273,7 @@
+ 	clk->allow_reclock = allow_reclock;
+ 
+ 	INIT_WORK(&clk->work, nvkm_pstate_work);
+-	init_waitqueue_head(&clk->wait);
++	mutex_init(&clk->request_lock);
+ 	atomic_set(&clk->waiting, 0);
+ 
+ 	/* If no pstates are provided, try and fetch them from the BIOS */
+--- a/nvkm/subdev/pmu/gf100.c
++++ b/nvkm/subdev/pmu/gf100.c
+@@ -241,13 +241,13 @@
+ 
+ 	if (mode == 1) {
+ 		nvkm_info(&pmu->subdev, "LAB gov: ТЕНЬ -> %02x (%s, загрузка %u‰)\n", nxt, why, load);
++		lab_gov_st.cur = nxt;
+ 	} else {
+-		ret = nvkm_clk_ustate(clk, nxt, 0);
+-		ret |= nvkm_clk_ustate(clk, nxt, 1);
++		ret = nvkm_clk_ustate(clk, nxt, NVKM_CLK_POWER_BOTH);
++		lab_gov_st.cur = lab_gov_cur_pstate(clk);
+ 		nvkm_info(&pmu->subdev, "LAB gov: -> %02x (%s, загрузка %u‰), ret %d, режим теперь %02x\n",
+-			  nxt, why, load, ret, lab_gov_cur_pstate(clk));
++			  nxt, why, load, ret, lab_gov_st.cur);
+ 	}
+-	lab_gov_st.cur = nxt;
+ 	lab_gov_st.hi = lab_gov_st.mid = lab_gov_st.low = 0;
+ 	lab_gov_st.last = jiffies;
+ }
+--- a/nvkm/engine/device/ctrl.c
++++ b/nvkm/engine/device/ctrl.c
+@@ -156,14 +156,7 @@
+ 	} else
+ 		return ret;
+ 
+-	if (args->v0.pwrsrc >= 0) {
+-		ret |= nvkm_clk_ustate(clk, args->v0.ustate, args->v0.pwrsrc);
+-	} else {
+-		ret |= nvkm_clk_ustate(clk, args->v0.ustate, 0);
+-		ret |= nvkm_clk_ustate(clk, args->v0.ustate, 1);
+-	}
+-
+-	return ret;
++	return nvkm_clk_ustate(clk, args->v0.ustate, args->v0.pwrsrc);
+ }
+ 
+ static int
