@@ -16,6 +16,7 @@ P4="$KIT/patches/0004-LAB-pmu-perf-load.patch"
 P5="$KIT/patches/0005-LAB-hdmi-avi-itc.patch"
 P6="$KIT/patches/0006-nouveau-therm-mask-pwm-update-bit-on-read.patch"
 P8="$KIT/lab/0008-LAB-pstate-result.patch"
+P9="$KIT/lab/0009-LAB-gf119-group-vid.patch"
 # 27.11: в 0002 добавлен pmu/memx.c (числа PMU о скрипте для журнала); файл одинаков в 7.0.14, 7.2.11 и 7.3, в 6.12
 # отличается далеко от правок. 07.12: nouveau_display.c из 0002 убран — пробный переключатель lab_disp_resync выходы не
 # перезапускал (28.11) и не собирался на ядре 7.3.6, где переименованы функции атомарного коммита DRM.
@@ -58,7 +59,7 @@ diff -u --label "a/$F7" --label "b/$F7" "V/$F7" "$W/g5-ramgf100.c" > p7.patch ||
 # проверка 2: цепочка тестировщиков на каждом ядре (выбор варианта 0002 как в tester-build.sh)
 for t in v6.12.115 v7.0.14 v7.2.11 v7.3; do
   rm -rf T; cp -rH "up-$t" T; r=""
-  for p in "$P1" CHOOSE "$W/p4.patch" "$P6" "$W/p7.patch" "$P8"; do
+  for p in "$P1" CHOOSE "$W/p4.patch" "$P6" "$W/p7.patch" "$P8" "$P9"; do
     if [ "$p" = CHOOSE ]; then
       for c in p2.patch p2-72.patch p2-73.patch; do (cd T && patch -p1 --dry-run -s < "$W/$c" >/dev/null 2>&1) && { p="$W/$c"; break; }; done
     fi
@@ -68,7 +69,7 @@ for t in v6.12.115 v7.0.14 v7.2.11 v7.3; do
   echo "проверка 2, $t:$r"
 done
 # сборка на 7.0.14 (заголовки этой машины)
-rm -rf T; cp -rH up-v7.0.14 T; for p in "$P1" "$W/p2.patch" "$W/p4.patch" "$P6" "$W/p7.patch" "$P8"; do (cd T && patch -p1 -s < "$p"); done
+rm -rf T; cp -rH up-v7.0.14 T; for p in "$P1" "$W/p2.patch" "$W/p4.patch" "$P6" "$W/p7.patch" "$P8" "$P9"; do (cd T && patch -p1 -s < "$p"); done
 make -C "$KHDR" M="$W/T" modules -j"$(nproc)" > build.log 2>&1 && echo "сборка 7.0: ок, srcversion $(modinfo -F srcversion T/nouveau.ko)" || { echo "СТОП: сборка"; tail -5 build.log; exit 1; }
 cp p2.patch "$KIT/lab/0002-LAB-fermi-reclock-instrumented.patch"
 cp p2-72.patch "$KIT/lab/0002-LAB-fermi-reclock-instrumented-v7.2.patch"
