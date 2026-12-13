@@ -143,7 +143,7 @@ mutter_power() { gdbus call --session --dest org.gnome.Mutter.DisplayConfig --ob
                    --method org.freedesktop.DBus.Properties.Set org.gnome.Mutter.DisplayConfig PowerSaveMode "<int32 $1>" >/dev/null 2>&1; }
 WAKEHOW=""
 wake() {	# включить экран: сначала снять щит рабочего стола (так экран гаснет по простою); если выход ещё выключен —
-		# тем же свойством Mutter, каким экран гасит и включает сам рабочий стол (как lab/itctest.sh)
+		# тем же свойством Mutter, каким экран гасит и включает сам рабочий стол
     local how
     dpms_on && { WAKEHOW="уже включён"; return 0; }
     for how in "снят щит" "свойство Mutter"; do

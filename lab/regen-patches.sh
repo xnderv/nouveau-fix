@@ -74,14 +74,12 @@ for tag in "${versions[@]}"; do
     echo "Tester series applied on $tag"
 done
 
-# Compare the full lab tree (including the two optional HDMI patches) with
+# Compare the full lab tree (including the HDMI SCDC fix) with
 # the working sources. ramgf100.c also includes the generated GDDR5 block.
 tree="$stage/v7.0.14"
 full="$stage/full"
 cp -r "$tree" "$full"
-for p in "$KIT/patches/0003-nouveau-disp-hdmi-without-scdc-below-340mhz.patch" "$KIT/patches/0005-LAB-hdmi-avi-itc.patch"; do
-    patch --batch --forward --no-backup-if-mismatch -s -d "$full" -p1 < "$p"
-done
+patch --batch --forward --no-backup-if-mismatch -s -d "$full" -p1 < "$KIT/patches/0003-nouveau-disp-hdmi-without-scdc-below-340mhz.patch"
 python3 - "$full" "$SRC" "$ram" "$stage/ramgf100.c" <<'PY'
 from pathlib import Path
 import filecmp

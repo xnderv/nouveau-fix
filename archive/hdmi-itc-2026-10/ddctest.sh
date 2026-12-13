@@ -4,7 +4,7 @@
 # Если монитор при ITC=1 сам что-то переключает (режим изображения, резкость и т. п.) — это будет видно.
 # Только читает настройки монитора; флаг переключает через itctest.sh; в конце флаг ставится как был.
 set -uo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"; mkdir -p "$KIT/results"
+HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(cd "$HERE/../.." && pwd)"; mkdir -p "$KIT/results"
 D="$KIT/results/ddc-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$D"
 command -v ddcutil >/dev/null || { echo "--- СТОП: нет ddcutil"; exit 1; }
 [ -e /sys/module/nouveau/parameters/lab_hdmi_itc ] || { echo "--- СТОП: нет lab_hdmi_itc (нужен драйвер с 0005)"; exit 1; }

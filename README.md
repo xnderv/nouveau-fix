@@ -105,7 +105,7 @@ The tester build applies six patches. The three upstream submissions are taken d
 | `0004` | Measure GPU load in the PMU's PERF firmware and choose a performance level in the kernel governor. |
 | `0007` | Generate and execute DDR3 and GDDR5 memory transitions and collect memory-script diagnostics. |
 
-Two HDMI patches are available for the full lab tree. `0003` fixes HDMI setup on older kernels when a monitor advertises SCDC and the GPU lacks it. `0005` provides the optional `lab_hdmi_itc` switch for marking HDMI output as graphics content. The original board-specific GF114 driver is in `archive/stable-2026-10/`.
+The full lab tree also includes `0003`, which fixes HDMI setup on older kernels when a monitor advertises SCDC and the GPU lacks it. The [HDMI IT content experiment (0005)](archive/hdmi-itc-2026-10/) and the [original board-specific GF114 driver](archive/stable-2026-10/) are archived.
 
 ## Where things are
 

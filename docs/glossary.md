@@ -71,7 +71,7 @@
 | HDMI | High-Definition Multimedia Interface | разъём монитора; 2560×1440 при 60 Гц = 241,5 МГц (`nouveau.hdmimhz=297`) |
 | EDID | Extended Display Identification Data | данные, которые монитор сообщает о себе (модель, режимы) |
 | SCDC | Status and Control Data Channel | служебный канал HDMI 2.0 (нужен выше 340 МГц) — патч 0003 |
-| AVI InfoFrame, ITC | Auxiliary Video Information; IT Content | служебный кадр HDMI о видеорежиме и флаг «компьютерное содержимое» — патч 0005 |
+| AVI InfoFrame, ITC | Auxiliary Video Information; IT Content | служебный кадр HDMI о видеорежиме и флаг «компьютерное содержимое». [Опыт с патчем 0005](../archive/hdmi-itc-2026-10/) |
 | OLED | Organic Light-Emitting Diode | тип экрана монитора |
 
 ## Linux, драйвер, загрузка
