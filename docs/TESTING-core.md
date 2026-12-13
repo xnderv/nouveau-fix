@@ -34,7 +34,7 @@ image. Reboot into that kernel. If Secure Boot rejects the module, follow your d
 
 ```bash
 cat /sys/module/nouveau/parameters/lab_gov
-sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB gen:|LAB g5:|LAB hub/mem:' | tail -30
+sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF119 DDR3|LAB gen:|LAB g5:|LAB hub/mem:' | tail -30
 ```
 
 `LAB build` identifies the loaded tester build. A governor setting of `2` enables automatic core clock changes
@@ -44,6 +44,7 @@ Recognition alone tells you only that scripts can be built.
 **Choose the test for your board.** The same installer includes both generators.
 
 - **The driver recognises your DDR3 or GDDR5 configuration.** To run generated memory switches,
+  GF119 owners can use the [single-controller DDR3 instructions](TESTING-memory-ddr3.md#first-gf119-run). For other boards,
   follow the [DDR3 instructions](TESTING-memory-ddr3.md) or [GDDR5 instructions](TESTING-memory-gddr5.md).
   The explicit execution mode works from the card's VBIOS and registers, including on boards without a recording.
   Leave the governor in automatic mode, run your usual applications and then let the card return to idle.

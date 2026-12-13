@@ -1,28 +1,50 @@
-# Memory reclocking on GF108 cards with DDR3: scripts built from the VBIOS
+# Generated DDR3 reclocking on GF108 and GF119
 
-The recorded path changes the memory clock by **replaying a script recorded from the NVIDIA driver on one
-particular board**. That works only on a board somebody has recorded, and the replay keeps its own idea of where the
-memory is. This build can **build the script itself**: field values from your card's VBIOS, the order of steps from the
-recordings, and every "write only if it changes" decision from the registers as they are at that moment. It keeps no copy
-of the memory state, so a module reload or a suspend/resume cannot put it out of step with the card.
+The tester build uses your VBIOS timings, memory configuration and current registers to build each transition.
+It recognises one memory partition with two controllers on GF108 and one partition with one controller on GF119.
+Both paths use version 1.0 memory tables. Install the [tester build](TESTING-core.md#build-and-install) and reboot.
+Run this to see which configuration the driver recognised.
 
-**Where it applies** is decided at load from the hardware and the VBIOS, not from a list of cards: DDR3, one memory
-partition with two controllers, VBIOS memory tables version 1.0. Among the boards we have seen that is GF108 with DDR3
-(GT 630, GT 730 with DDR3, GT 630M, Quadro 600). The kernel log says which it is:
-
-```
-journalctl -k -b | grep "LAB gen:"
-# LAB gen: DDR3 memory scripts can be built from the VBIOS and the register state here; memory levels, MHz: ...
-# LAB gen: the DDR3 script generator does not apply to this card: ...
+```bash
+sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF119 DDR3|LAB gen:'
 ```
 
-**What has been checked, and what has not.** Offline, the very C text that is in the driver reproduces 35 of the 37
-distinct NVIDIA scripts recorded on five GF108 DDR3 boards word for word, and the host writes around them
-(`bash lab/memgen-ddr3-ctest.sh` repeats that check on your machine in a few seconds; it touches no hardware). The two
-that differ come from one board of the public trace collection and differ by six writes to one register we cannot
-explain. **Two GF108 DDR3 boards have run generated scripts.** A tester's Quadro 600 completed 507 switches over every
-transition between its three levels, after a module reload at any level and across suspend/resume, with no error and no
-corrupted video memory. The Medion GT 630M also completed generated transitions, a module reload at the top level and suspend/resume. [GT 630M hardware report](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7268728130)
+## First GF119 run
+
+A supported board prints `LAB GF119 DDR3: one controller, dual PLL` and lists its VBIOS memory levels.
+On the ASUS K53SD GeForce 610M these are 405 and 800 MHz. If you previously used the core-only diagnostic kit,
+build and install from the updated Git checkout and use your normal boot entry. A core-only boot disables the
+governor and memory switching. On hybrid laptops run your usual application on the NVIDIA GPU.
+
+With a fresh tester build, the automatic governor is already enabled. Check the following values after reboot.
+They should be `2`, `Y`, `Y` and `N` respectively. If they differ, remove the old diagnostic options from this
+boot or set `nouveau.lab_gov=2 nouveau.lab_core=1 nouveau.lab_mem=1 nouveau.lab_mem_only=0` for one boot.
+
+```bash
+for p in lab_gov lab_core lab_mem lab_mem_only; do
+    printf '%s ' "$p"; cat "/sys/module/nouveau/parameters/$p"
+done
+echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_gen
+```
+
+Use the machine under load and then let it idle. A GPU starting on the divider acquires the 405 MHz PLL level
+before its first raise. Look for `LAB gen built ... memory at the target` going up and coming down.
+The GF119 line preceding it reports the MEMX result and both PLL coefficients. Save the kernel log even if the
+first transition fails. After a freeze and reboot, use `-b -1` for the previous boot.
+
+```bash
+sudo journalctl -k -b --no-pager | grep -i nouveau > nouveau-log.txt
+```
+
+The memory and host sequences were compared offline with five GF119 recordings. Nouveau uses its own PMU
+display sequence. Operation under load, display behaviour and suspend/resume on GF119 are awaiting hardware
+reports. The earlier K53SD GPU loss during a core raise is tracked separately. [K53SD report](https://github.com/xnderv/nouveau-fix/issues/5)
+
+## GF108 results
+
+The Quadro 600 completed 507 generated memory switches across its three levels. The Medion GT 630M also
+passed direct transitions, module reload and suspend/resume. The offline C check reproduces 35 of 37 distinct
+recorded GF108 scripts, including four with differences confined to PLL status bits. [GT 630M hardware report](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7268728130)
 
 ## DDR3 memory modes
 
@@ -46,7 +68,7 @@ would have built is printed once. Then:
 journalctl -k -b | python3 lab/memgen-ddr3-logcheck.py -
 ```
 
-For every built script this says whether it **matches a recorded NVIDIA script word for word**, or which recorded script
+For GF108, this says whether it **matches a recorded NVIDIA script word for word**, or which recorded script
 is nearest and which register writes differ. A transition that is not in any recording of your board (for example a
 direct 324 -> 896 MHz on the GT 630M, where NVIDIA went through 135) cannot match exactly; the differences are still
 worth seeing. A script may also be reported as matching "except the frame wait and the display pause": NVIDIA leaves
@@ -67,8 +89,7 @@ echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_gen
 
 From the next level change the built scripts run. What differs from the recorded path:
 
-- every transition is one direct step (the recorded plans went through an intermediate level where the direct step had
-  not been recorded);
+- after GF119 has acquired its 405 MHz PLL level, subsequent switches between recorded frequencies are direct;
 - the state comes from the registers each time: module reload at any level and suspend/resume are exactly what we would
   like to see tested here;
 - the line registers `0x11x620/628/630` are written inside the script, in both directions, where NVIDIA has them;

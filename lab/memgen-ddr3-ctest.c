@@ -17,6 +17,8 @@
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
+typedef uint64_t u64;
+#define div_u64(n, d) ((n) / (d))
 
 #include "g3-core.inc"
 
@@ -25,7 +27,8 @@ struct tcase {
 	char name[128];
 	u32 tgt, cur;
 	int on_pll, tgt_pll, display, first, hosted, f618;
-	struct lab_g3_pll pll;
+	struct lab_g3_pll pll, refpll;
+	bool gf119, expect_capture_match;
 	struct lab_g3_level c, t, l;
 	struct regs st, sp, dv, sa, as;
 	u32 *xr, *xp, *hp, *hq;
@@ -121,6 +124,9 @@ setup(struct lab_g3 *g, const struct tcase *c, struct view *v)
 	g->tgt = c->t;
 	g->low = c->l;
 	g->pll = c->pll;
+	g->refpll = c->refpll;
+	g->gf119 = c->gf119;
+	g->cur_khz = c->cur * 1000;
 	g->tgt_mhz = c->tgt;
 	g->on_pll = c->on_pll;
 	g->tgt_pll = c->tgt_pll;
@@ -129,6 +135,22 @@ setup(struct lab_g3 *g, const struct tcase *c, struct view *v)
 	g->rd = rd;
 	g->priv = v;
 	g->run = -1;
+}
+
+/* ASUS POST may leave a shorter tRFC than the 405 MHz VBIOS entry. Only
+ * permit the unrecorded update on initial acquisition at the same clock. */
+static bool
+check_gf119_acquire(struct lab_g3 *g, const struct tcase *c, struct view *v)
+{
+	int i;
+	for (i = 0; i < 2; i++) {
+		setup(g, c, v);
+		g->cur_khz = i ? 400000 : 405000;
+		lab_g3_set(g, 0x10f290, 0);
+		if (!lab_g3_target(g) || lab_g3_script(g) != (i == 0))
+			return false;
+	}
+	return true;
 }
 
 static void
@@ -177,12 +199,16 @@ main(int argc, char **argv)
 			c.hosted = strtoul(p, &p, 16);
 			c.cur = strtoul(p, &p, 16);
 			c.f618 = strtoul(p, &p, 16);
-		} else if (!strncmp(p, "pll ", 4)) {
+		} else if (!strncmp(p, "gf119 ", 6)) {
+			c.gf119 = true;
+			c.expect_capture_match = strtoul(p + 6, NULL, 16);
+		} else if (!strncmp(p, "pll ", 4) || !strncmp(p, "ref ", 4)) {
+			struct lab_g3_pll *pll = p[0] == 'r' ? &c.refpll : &c.pll;
 			u32 *a;
 
 			p += 4;
 			a = nums(&p, 11);
-			c.pll = (struct lab_g3_pll){ a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10] };
+			*pll = (struct lab_g3_pll){ a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10] };
 			free(a);
 		} else if ((p[0] == 'T' || p[0] == 'R' || p[0] == 'M') && (p[1] == 'c' || p[1] == 't' || p[1] == 'l') && p[2] == ' ') {
 			struct lab_g3_level *lv = p[1] == 'c' ? &c.c : p[1] == 't' ? &c.t : &c.l;
@@ -272,13 +298,26 @@ main(int argc, char **argv)
 			/* В: как в драйвере — состояние перед записями хоста, записи «до», затем скрипт. Чего в состоянии перед
 			 * окном нет (регистр до того в записи не встречался), берётся из состояния в момент пуска: так в сверку
 			 * не попадает модель состояния после включения, которая для части регистров неточна */
-			v = (struct view){ &c.sp, &c.st, &c.as, &c.st, 0 };
+			v = (struct view){ &c.sp, c.gf119 ? NULL : &c.st, &c.as, c.gf119 ? NULL : &c.st, 0 };
 			setup(&g, &c, &v);
 			okC = lab_g3_target(&g) && lab_g3_pre(&g) && lab_g3_script(&g);
 			flow = okC ? same(c.xr, c.nxr, g.scr, g.nscr) : 0;
+			if (c.gf119 && (!okC || same(c.xp, c.nxp, g.scr, g.nscr) != 1 ||
+					(rec == 1) != c.expect_capture_match || (flow == 1) != c.expect_capture_match)) {
+				printf("   !! %s: GF119 driver sequence differs from the expected trace comparison\n", c.name);
+				bad++;
+			}
 			if (verbose && c.first && rec && !flow) {
 				printf("      %s: из состояния до записей хоста скрипт отличается от записи\n", c.name);
 				diff("запись против C", c.xr, c.nxr, g.scr, g.nscr);
+			}
+
+			if (c.gf119 && !c.on_pll && c.tgt == 405 && c.t.T[5]) {
+				v = (struct view){ &c.st, NULL, NULL, NULL, 0 };
+				if (!check_gf119_acquire(&g, &c, &v)) {
+					printf("   !! %s: unexpected result for 405 MHz PLL acquisition\n", c.name);
+					bad++;
+				}
 			}
 
 			total++;
@@ -309,5 +348,5 @@ main(int argc, char **argv)
 	       "      Б: записи хоста C = питон: до %d из %d, после %d из %d. В: из состояния до записей хоста = запись NVIDIA %d из %d.\n"
 	       "      Расхождений C с питоном: %d\n",
 	       total, distinct, a_py, distinct, a_rec, distinct, a_stat, b_pre, total, b_post, total, c_rec, distinct, bad);
-	return bad ? 1 : 0;
+	return bad || !total ? 1 : 0;
 }

@@ -74,7 +74,7 @@ typedef long long ktime_t;
 #define ktime_us_delta(a, b) ((s64)((a) - (b)))
 
 struct nvkm_bios { u8 *data; u32 size; };
-struct nvkm_device { struct nvkm_bios *bios; };
+struct nvkm_device { struct nvkm_bios *bios; u32 chipset; };
 struct nvkm_subdev { struct nvkm_device *device; };
 struct nvkm_fb { struct nvkm_subdev subdev; };
 struct nvkm_ram { int type; struct nvkm_fb *fb; };
@@ -467,7 +467,7 @@ static void nvkm_memx_unblock(struct nvkm_memx *m) { (void)m; mx_add(MX_UNBLOCK,
 
 /* то, от чего зависят вырезанные функции драйвера и чего на «карте из записи» нет */
 static struct nvkm_device *lab_gen_device;
-static bool lab_gen_used, lab_gen_cur;
+static bool lab_gen_used, lab_gen_cur, lab_gen_more;
 static uint lab_mem_gen;
 static struct lab_step lab_gen_step;
 static int lab_memx_head = -1;

@@ -50,7 +50,7 @@ def generate(board, state, current, target):
     source = state[0x137360] & 3
     if source not in (0, 1):
         raise ValueError(f"unsupported GF119 clock source {source}")
-    _, ref, mpll = board.pll_calc(target)
+    target_khz, ref, mpll = board.pll_calc(target)
     if ref is None or mpll is None:
         raise ValueError("missing dual PLL configuration")
     T, R = L['T'], L['R']
@@ -94,7 +94,9 @@ def generate(board, state, current, target):
     if rfc > (cur(0x10f290) & 0x1ff00):
         if target in (500, 600):
             w(0x10f290, cur(0x10f290) & ~0x1ff00 | rfc)
-        elif target not in (800, 900):
+        # On the ASUS VBIOS, POST can use a shorter RFC at the same clock.
+        # Like nouveau's GK104 DDR3 path, install the new RFC with the timings.
+        elif target not in (800, 900) and not (source == 1 and current == target == 405 and target_khz == 405000):
             raise ValueError(f"{target} MHz: no evidence for ordering the refresh timing update")
     w(0x10f314, 1, True)
     w(0x10f210, 0, True)
@@ -299,7 +301,57 @@ def emit(rom, snapshot, current, target):
     return dict(pre=pre, pmu_words=g3.to_words(built.out), post=post)
 
 
-def check(survey, database, detail):
+def native_display(tokens, display):
+    """Project just the vendor display handshake onto nouveau's DDR3 MEMX operations."""
+    start = next(i for i, t in enumerate(tokens) if t[:2] == ('op', 0x14))
+    enter = tokens.index(('op', 0x20, (1, 0)), start)
+    leave = tokens.index(('op', 0x20, (0, 0)), enter)
+    if tokens[leave+1:leave+3] != [('op', 0x34, (13,)), ('W', 0x62c000, 0x03030300)]:
+        raise ValueError("unrecognised GF119 display release")
+    begin = [('W', 0x62c000, 0x03030000)] if display else []
+    end = [('W', 0x62c000, 0x03030300)] if display else []
+    return g3.to_words(tokens[:start] + [tokens[enter]] + begin + tokens[enter+1:leave+1]
+                       + end + tokens[leave+3:])
+
+
+def write_cases(out, label, seq, board, current, target, state, before, built, recorded, pre, post):
+    def row(name, values):
+        print(name, *(format(v, 'x') for v in values), file=out)
+
+    def pairs(name, items):
+        row(name, [len(items)] + [v for pair in items for v in pair])
+
+    fields = ('min_vco', 'max_vco', 'min_in', 'max_in', 'min_m', 'max_m', 'min_n', 'max_n', 'min_p', 'max_p')
+    if (label, seq) == ('nvd9#1', 0):
+        differences = [d for d in difflib.SequenceMatcher(None, recorded, built.out, autojunk=False).get_opcodes()
+                       if d[0] != 'equal']
+        if len(differences) != 1:
+            raise ValueError(f"{label}: expected one redundant divider write")
+        tag, first, last, _, _ = differences[0]
+        if tag != 'delete' or recorded[first:last] != [('W', 0x137300, 0x103)]:
+            raise ValueError(f"{label}: unexpected difference in the first script")
+    for display in (0, 1):
+        print(f'case {label}#{seq}-disp{display}', file=out)
+        row('gf119', [int((label, seq) != ('nvd9#1', 0))])
+        row('p', [target, int(state[0x137360] & 3 == 0), 1, display, 1, 1, current,
+                  int(g3.uses_618(board.vb))])
+        for name, kind in [('pll', 4), ('ref', 12)]:
+            pll = board.pll[kind]
+            row(name, [pll['ref'][-1]] + [pll[k] for k in fields])
+        for name, level in [('c', g3.level(board.vb, current)), ('t', g3.level(board.vb, target)), ('l', board.low)]:
+            for k in 'TRM':
+                row(k + name, [len(level[k]), *level[k]])
+        for name, regs in [('st', state), ('sp', before), ('sa', built.st)]:
+            pairs(name, sorted(regs.items()))
+        for name, ops in [('xr', recorded), ('xp', built.out)]:
+            words = native_display(ops, display)
+            row(name, [len(words), *words])
+        pairs('hp', pre)
+        pairs('hq', post)
+        print('end', file=out)
+
+
+def check(survey, database, detail, cases=None):
     inventory = load_json(survey / "inventory.json")
     keys = load_json(survey / "inventory-key.json")
     topology = load_json(survey / "topo.json")
@@ -352,6 +404,8 @@ def check(survey, database, detail):
             chained_ok = (not chained.miss and not chained.unknown and g3.to_words(chained.out) == s['words'])
             chained_hits += chained_ok
             post = host_finish(b, built.st, target)
+            if cases is not None:
+                write_cases(cases, label, seq, b, current, target, state, prestate, built, expect, pre, post)
             host = measured[i]
             prev_launch = measured[i-1]['texec'] if i else float('-inf')
             next_upload = scripts[i+1]['t'] if i+1 < len(scripts) else float('inf')
@@ -392,6 +446,7 @@ if __name__ == "__main__":
     audit.add_argument("--survey", type=Path, default=Path(os.environ.get("MEMSURVEY", "~/Home/nouveau-archive/mem-survey")).expanduser())
     audit.add_argument("--database", type=Path, default=Path(os.environ.get("TRACEDB", "~/Home/nouveau-archive/nouveau_vbios_trace")).expanduser())
     audit.add_argument("--detail", action="store_true")
+    audit.add_argument("--c-cases", type=argparse.FileType("w"), help="write inputs for memgen-ddr3-ctest.sh")
     build = commands.add_parser("emit", help="write the generated offline plan as JSON")
     build.add_argument("rom", type=Path)
     build.add_argument("snapshot", type=Path, help="JSON object mapping hex addresses to unsigned 32-bit integers")
@@ -401,7 +456,7 @@ if __name__ == "__main__":
     try:
         if args.command == "emit":
             print(json.dumps(emit(args.rom, args.snapshot, args.current, args.target)))
-        elif not check(args.survey, args.database, args.detail):
+        elif not check(args.survey, args.database, args.detail, args.c_cases):
             sys.exit(1)
     except (ValueError, KeyError, OSError) as exc:
         message = str(exc)

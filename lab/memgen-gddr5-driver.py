@@ -31,13 +31,13 @@ HOOKS = [
      '\tt0 = ktime_get();\n\tret = ram_exec(&ram->fuc, true);\n',
      '\tlab_g5_dry_script(subdev, st);\n\tt0 = ktime_get();\n\tret = ram_exec(&ram->fuc, true);\n'),
     ('\t\treturn lab_g5_auto_post(subdev, ret);',
-     '\tlab_host_writes(subdev, "после скрипта", st->post, st->npost);\n\tif (ret < 0) {\n',
+     '\tif (ret >= 0)\n\t\tlab_host_writes(subdev, "после скрипта", st->post, st->npost);\n\tif (ret < 0) {\n',
      '\tif (lab_g5_auto_on)\t\t\t/* LAB 09.12: lab_mem_g5 = 4 - the generator\'s own step: clock check, our host writes */\n'
      '\t\treturn lab_g5_auto_post(subdev, ret);\n'
      '\tif (ret >= 0)\n\t\tlab_g5_dry_post(subdev, st);\n'
      '\tif (lab_g5_full)\t\t\t/* LAB 09.12: our host writes after the built script (lab_mem_g5 = 3) */\n'
      '\t\tret = lab_g5_full_post(subdev, st, ret);\n'
-     '\telse\n'
+     '\telse if (ret >= 0)\n'
      '\t\tlab_host_writes(subdev, "после скрипта", st->post, st->npost);\n'
      '\tif (ret >= 0)\n\t\tlab_g5_dry_end(subdev, st);\n\tif (ret < 0) {\n'),
     ('lab_g5_probe(ram);',

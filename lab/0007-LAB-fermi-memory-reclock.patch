@@ -44,7 +44,7 @@
  	struct gf100_ramfuc fuc;
  	struct nvbios_pll refpll;
  	struct nvbios_pll mempll;
-@@ -123,6 +144,8868 @@
+@@ -123,6 +144,9046 @@
  	}
  }
  
@@ -3223,7 +3223,7 @@
 + * that board took, tested live there); 1: one direct step, built by the same rules but with no recording behind it. */
 +static uint lab_mem_gen = 2;
 +module_param(lab_mem_gen, uint, 0644);
-+MODULE_PARM_DESC(lab_mem_gen, "LAB: DDR3 memory scripts built from the VBIOS and the register state, where that applies (DDR3, one partition with two controllers): 2 build and print them, the switch itself stays with the recorded scripts of the board as before (default in this first round), 1 build and run them, 0 recorded scripts only");
++MODULE_PARM_DESC(lab_mem_gen, "LAB: DDR3 memory scripts built from the VBIOS and the register state, where supported (GF108 DDR3 or single-controller GF119 DDR3): 2 build and print them, the switch itself stays with the recorded scripts of the board as before (default in this first round), 1 build and run them, 0 recorded scripts only");
 +static int lab_mem_gen_dump = 8;
 +module_param(lab_mem_gen_dump, int, 0644);
 +MODULE_PARM_DESC(lab_mem_gen_dump, "LAB: print this many more distinct built memory scripts in full (counts down, default 8)");
@@ -3253,7 +3253,9 @@
 +struct lab_g3 {
 +	/* in */
 +	struct lab_g3_level cur, tgt, low;	/* level now, target level, first rammap entry (lowest frequencies) */
-+	struct lab_g3_pll pll;
++	struct lab_g3_pll pll, refpll;
++	bool gf119;
++	u32 refcoef, cur_khz;
 +	u32 tgt_mhz;				/* target frequency from the VBIOS level table */
 +	bool on_pll, tgt_pll;			/* memory clock source now and after: PLL or divider */
 +	bool display;				/* wait for the frame gap and pause scanout */
@@ -3395,7 +3397,7 @@
 +		lab_g3_flush(g);
 +	lab_g3_emit(g, reg, val);
 +	lab_g3_set(g, reg, val);
-+	if (reg >= 0x10f600 && reg < 0x10f900)
++	if (!g->gf119 && reg >= 0x10f600 && reg < 0x10f900)
 +		g->pending++;
 +	return true;
 +}
@@ -3472,10 +3474,84 @@
 +	return 0x00001000 | (lo > 450 ? 0x00004000 : 0) | (g->tgt_mhz <= 750 ? 0x10000000 : 0) | (g->tgt_pll ? 0 : 0x00008000);
 +}
 +
++/* GF119 feeds the memory PLL from a programmable reference PLL. Pick the
++ * smallest rational frequency error, preserving NVIDIA's VBIOS iteration order
++ * on ties. max_m and max_n are bytes and P is a six-bit hardware field. */
++static bool
++lab_g3_dual_target(struct lab_g3 *g)
++{
++	const struct lab_g3_pll *r = &g->refpll, *l = &g->pll;
++	u64 want = (u64)g->tgt_mhz * 1000, best_error = 0;
++	u32 rn, rm, p, m, best_den = 0;
++
++	if (!r->min_m || !l->min_m || !l->min_p || l->max_p > 63 ||
++	    r->min_p > 1 || r->max_p < 1 || !g->tgt_pll)
++		return false;
++	for (rn = r->min_n; rn <= r->max_n; rn++) {
++		for (rm = r->min_m; rm <= r->max_m; rm++) {
++			u32 ref = div_u64((u64)r->refclk * rn, rm);
++
++			if (!ref || ref < r->min_freq || ref > r->max_freq ||
++			    (u64)r->min_in * rm > r->refclk || (u64)r->max_in * rm < r->refclk)
++				continue;
++			for (p = l->min_p; p <= l->max_p; p++) {
++				u64 vco = want * p;
++
++				if (vco < l->min_freq || vco > l->max_freq)
++					continue;
++				for (m = l->min_m; m <= l->max_m; m++) {
++					u32 n, den = m * p;
++					u64 num, expected, error;
++
++					if ((u64)l->min_in * m > ref || (u64)l->max_in * m < ref)
++						continue;
++					n = div_u64(vco * m + ref / 2, ref);
++					if (n < l->min_n || n > l->max_n)
++						continue;
++					num = (u64)ref * n;
++					expected = want * den;
++					error = num > expected ? num - expected : expected - num;
++					if (best_den && error * best_den >= best_error * den)
++						continue;
++					best_den = den;
++					best_error = error;
++					g->got_khz = div_u64(num, den);
++					g->refcoef = 1u << 16 | rn << 8 | rm;
++					g->coef = p << 16 | n << 8 | m;
++				}
++			}
++		}
++	}
++	return best_den != 0;
++}
++
++static void
++lab_g3_program_plls(struct lab_g3 *g)
++{
++	lab_g3_w(g, 0x137320, 0x103, true);
++	lab_g3_w(g, 0x137330, 0x81200606, true);
++	if (g->gf119) {
++		lab_g3_w(g, 0x10fe24, g->refcoef, false);
++		lab_g3_w(g, 0x10fe20, lab_g3_cur(g, 0x10fe20) | 1, true);
++		lab_g3_op(g, 0x00, 1, 0x20000, 0);
++		lab_g3_op(g, 0x01, 1, 0x137390, 0);
++		lab_g3_op(g, 0x15, 2, 0x20000, 64000);
++		lab_g3_w(g, 0x10fe20, lab_g3_cur(g, 0x10fe20) | 4, true);
++	}
++	lab_g3_w(g, 0x132004, g->coef, true);
++	lab_g3_w(g, 0x132000, lab_g3_cur(g, 0x132000) | 1, true);
++	lab_g3_lockwait(g);
++}
++
 +/* what the target needs: PLL coefficients or the divider code (3240 MHz / (code + 2)) */
 +static bool
 +lab_g3_target(struct lab_g3 *g)
 +{
++	if (g->gf119) {
++		if (!lab_g3_dual_target(g))
++			lab_g3_fail(g, "no dual PLL setting within the VBIOS limits");
++		return !g->err;
++	}
 +	if (!g->tgt_mhz) {
 +		lab_g3_fail(g, "target frequency is zero");
 +		return false;
@@ -3527,8 +3603,14 @@
 +	lab_g3_host(g, l, n, 0x10f468, (lab_g3_cur(g, 0x10f468) & ~0x001ff1ff) | (w & 0x1ff) | ((w >> 9) & 0x1ff) << 12);
 +	lab_g3_host(g, l, n, 0x10f420, (lab_g3_cur(g, 0x10f420) & ~0x00000001) | ((w >> 18) & 1));
 +	lab_g3_host(g, l, n, 0x10f430, (lab_g3_cur(g, 0x10f430) & ~0x00000001) | ((w >> 19) & 1));
-+	lab_g3_host(g, l, n, 0x10f400, (lab_g3_cur(g, 0x10f400) & ~0x0000001f) | 0x00001700 | ((w >> 20) & 0x1f));
++	lab_g3_host(g, l, n, 0x10f400, (lab_g3_cur(g, 0x10f400) & ~0x0000001f) | (g->gf119 ? 0 : 0x00001700) | ((w >> 20) & 0x1f));
 +	lab_g3_host(g, l, n, 0x10f410, (lab_g3_cur(g, 0x10f410) & ~0x00000200) | ((w >> 25) & 1) << 9);
++	if (g->gf119) {
++		lab_g3_host(g, l, n, 0x10f440, (lab_g3_cur(g, 0x10f440) & ~0x00ff0000) | (u32)M[9] << 16);
++		lab_g3_host(g, l, n, 0x10f444, (lab_g3_cur(g, 0x10f444) & ~0xffa0) | (u32)M[10] << 8 |
++			    ((w >> 26) & 1) << 5 | ((w >> 27) & 1) << 7);
++		return;
++	}
 +	lab_g3_host(g, l, n, 0x10f444, (lab_g3_cur(g, 0x10f444) & ~0x000000a0) | 0x00008800 | ((w >> 26) & 1) << 5 | ((w >> 27) & 1) << 7);
 +}
 +
@@ -3541,8 +3623,11 @@
 +	int i;
 +
 +	g->npre = 0;
-+	lab_g3_host(g, g->pre, &g->npre, 0x10f050, (lab_g3_cur(g, 0x10f050) & ~0x00001400) | 0x00000400);
++	if (!g->gf119 || (lab_g3_cur(g, 0x10f050) & 0x1000))
++		lab_g3_host(g, g->pre, &g->npre, 0x10f050, (lab_g3_cur(g, 0x10f050) & ~0x00001400) | 0x00000400);
 +	lab_g3_range(g, g->pre, &g->npre, g->low.M);
++	if (g->gf119 && (lab_g3_cur(g, 0x137360) & 3) == 3)
++		lab_g3_host(g, g->pre, &g->npre, 0x137360, lab_g3_cur(g, 0x137360) & ~2);
 +	if (g->tgt_pll && !g->on_pll && (lab_g3_cur(g, 0x132000) & 0x00000002)) {
 +		u32 v = lab_g3_cur(g, 0x132000);
 +
@@ -3565,7 +3650,9 @@
 +	g->ns = 0;
 +	g->npost = 0;
 +	if (g->tgt.R[2] & 0x10) {
-+		lab_g3_host(g, g->post, &g->npost, 0x132018, lab_g3_f018(g));
++		lab_g3_host(g, g->post, &g->npost, 0x132018, g->gf119 ? lab_g3_cur(g, 0x132018) : lab_g3_f018(g));
++		if (g->gf119)
++			lab_g3_host(g, g->post, &g->npost, 0x10f824, lab_g3_cur(g, 0x10f824));
 +		lab_g3_host(g, g->post, &g->npost, 0x10f824, lab_g3_cur(g, 0x10f824) | 0x00000180);
 +		lab_g3_host(g, g->post, &g->npost, 0x10f808, lab_g3_cur(g, 0x10f808) & ~0x40000000);
 +	} else {
@@ -3574,7 +3661,9 @@
 +	if (!g->tgt_pll)
 +		lab_g3_host(g, g->post, &g->npost, 0x132000, lab_g3_cur(g, 0x132000) & ~0x00000001);
 +	lab_g3_range(g, g->post, &g->npost, g->tgt.M);
-+	lab_g3_host(g, g->post, &g->npost, 0x10f050, (lab_g3_cur(g, 0x10f050) & ~0x00001400) | (lo > 450 ? 0x00001000 : 0x00000400));
++	if (!g->gf119 || ((lab_g3_cur(g, 0x10f050) & 0x1400) &&
++	    (lab_g3_cur(g, 0x10f050) & 0x1400) != (lo > 450 ? 0x1000 : 0x400)))
++		lab_g3_host(g, g->post, &g->npost, 0x10f050, (lab_g3_cur(g, 0x10f050) & ~0x00001400) | (lo > 450 ? 0x00001000 : 0x00000400));
 +	return !g->err;
 +}
 +
@@ -3604,6 +3693,8 @@
 +	mr0 = 0x00001000 | lab_g3_xlat(g, lab_g3_wr, sizeof(lab_g3_wr), T[0], "WR of the VBIOS is not a DDR3 value") << 9 |
 +	      (cl & 0x0e) << 3 | (cl & 0x01) << 2;
 +	cwl = lab_g3_xlat(g, lab_g3_cwl, sizeof(lab_g3_cwl), T[0x13], "CWL of the VBIOS is not a DDR3 value");
++	if (g->gf119 && (!tgt_pll || dlloff || cdlloff))
++		lab_g3_fail(g, "unsupported GF119 clock source or DDR3 DLL mode");
 +	if (!mhz)
 +		lab_g3_fail(g, "target frequency is zero");
 +	if (g->err)
@@ -3614,11 +3705,7 @@
 +
 +	/* before the memory stops */
 +	if (tgt_pll && !on_pll) {		/* memory runs from the divider: set up and lock the PLL in advance */
-+		lab_g3_w(g, 0x137320, 0x00000103, true);
-+		lab_g3_w(g, 0x137330, 0x81200606, true);
-+		lab_g3_w(g, 0x132004, g->coef, true);
-+		lab_g3_w(g, 0x132000, lab_g3_cur(g, 0x132000) | 0x00000001, true);
-+		lab_g3_lockwait(g);
++		lab_g3_program_plls(g);
 +		lab_g3_w(g, 0x132018, f018, false);
 +	}
 +	if (on_pll && !tgt_pll)			/* memory runs from the PLL: set up the divider in advance */
@@ -3626,23 +3713,31 @@
 +	if (on_pll)
 +		lab_g3_w(g, 0x137300, 0x00000103, true);
 +	if (on_pll || tgt_pll) {
-+		lab_g3_w(g, 0x137370, 0x00000003, true);
++		lab_g3_w(g, 0x137370, g->gf119 ? 1 : 3, true);
 +		lab_g3_w(g, 0x137380, 0x00000001, true);
 +	}
 +	if (!b4)
-+		lab_g3_w(g, 0x10f808, lab_g3_f808(C) | 0x40000000, true);
++		lab_g3_w(g, 0x10f808, (g->gf119 ? lab_g3_cur(g, 0x10f808) : lab_g3_f808(C)) | 0x40000000, true);
 +	v = lab_g3_cur(g, 0x10f824) & ~(b4 ? 0x00000600 : 0x00000180);
-+	if (tgt_pll && !on_pll && !rng824)	/* PLL already locked at the target: bits 13-14 are cleared at once (set: later) */
++	if (!g->gf119 && tgt_pll && !on_pll && !rng824)	/* PLL already locked at the target: bits 13-14 are cleared at once (set: later) */
 +		v &= ~0x00006000;
 +	lab_g3_w(g, 0x10f824, v, false);
-+	lab_g3_w(g, 0x100b0c, 0x00080012, true);
-+	if (g->display) {
-+		lab_g3_op(g, 0x14, 2, 0x00000000, LAB_G3_FRAME_TO);
-+		lab_g3_op(g, 0x14, 2, 0x00010000, LAB_G3_FRAME_TO);
-+		lab_g3_w(g, 0x611200, 0x00003300, true);
++	if (g->gf119) {
++		/* Native MEMX sequence used by nouveau's Kepler DDR3 path. GF119
++		 * has the same display interface but a two-head request mask. */
++		lab_g3_op(g, 0x20, 2, 1, 0);
++		if (g->display)
++			lab_g3_w(g, 0x62c000, 0x03030000, true);
++	} else {
++		lab_g3_w(g, 0x100b0c, 0x00080012, true);
++		if (g->display) {
++			lab_g3_op(g, 0x14, 2, 0x00000000, LAB_G3_FRAME_TO);
++			lab_g3_op(g, 0x14, 2, 0x00010000, LAB_G3_FRAME_TO);
++			lab_g3_w(g, 0x611200, 0x00003300, true);
++		}
++		lab_g3_op(g, 0x34, 1, 0x0000000a, 0);
++		lab_g3_op(g, 0x20, 2, 0x00000001, 0x00000000);
 +	}
-+	lab_g3_op(g, 0x34, 1, 0x0000000a, 0);
-+	lab_g3_op(g, 0x20, 2, 0x00000001, 0x00000000);
 +
 +	/* memory stopped */
 +	lab_g3_w(g, 0x10f200, lab_g3_cur(g, 0x10f200) & ~0x00000800, true);
@@ -3659,8 +3754,20 @@
 +	if (!b4)
 +		lab_g3_w(g, 0x1373ec, lab_g3_cur(g, 0x1373ec) | 0x00020000, false);
 +	rfc = t290 & 0x0001ff00;
-+	if (rfc > (lab_g3_cur(g, 0x10f290) & 0x0001ff00))	/* refresh takes more clocks: raise it early */
-+		lab_g3_w(g, 0x10f290, (lab_g3_cur(g, 0x10f290) & ~0x0001ff00) | rfc, false);
++	if (rfc > (lab_g3_cur(g, 0x10f290) & 0x1ff00)) {
++		/* At an isofrequency 405 MHz divider-to-PLL acquisition, the
++		 * old timings already serve this clock. Install the target RFC
++		 * with the other timings, as in nouveau's GK104 DDR3 sequence. */
++		bool acquire405 = !on_pll && mhz == 405 && g->cur_khz == 405000 &&
++				  g->got_khz == 405000;
++
++		if (!g->gf119 || mhz == 500 || mhz == 600)
++			lab_g3_w(g, 0x10f290, (lab_g3_cur(g, 0x10f290) & ~0x1ff00) | rfc, false);
++		else if (!acquire405 && mhz != 800 && mhz != 900) {
++			lab_g3_fail(g, "unknown GF119 early refresh ordering at the target frequency");
++			return false;
++		}
++	}
 +	lab_g3_w(g, 0x10f314, 0x00000001, true);
 +	lab_g3_w(g, 0x10f210, 0x00000000, true);
 +	lab_g3_w(g, 0x10f310, 0x00000001, true);
@@ -3669,19 +3776,21 @@
 +	lab_g3_w(g, 0x10f090, 0x00000060, true);
 +	lab_g3_w(g, 0x10f090, 0xc000007e, true);
 +	if (on_pll) {				/* leave the PLL for the divider: for good, or while the PLL is retuned */
-+		lab_g3_w(g, 0x137360, 0x00000003, true);
++		lab_g3_w(g, 0x137360, g->gf119 ? 1 : 3, true);
 +		lab_g3_w(g, 0x10f830, lab_g3_cur(g, 0x10f830) | 0x00000006, false);
 +		lab_g3_w(g, 0x137370, 0x00000000, true);
 +		lab_g3_w(g, 0x137380, 0x00000000, true);
 +		lab_g3_w(g, 0x132018, lab_g3_cur(g, 0x132018) & ~0x00004000, false);
 +		lab_g3_w(g, 0x132000, lab_g3_cur(g, 0x132000) & ~0x00000001, true);
++		if (g->gf119)
++			lab_g3_w(g, 0x10fe20, lab_g3_cur(g, 0x10fe20) & ~5, true);
 +		if (tgt_pll) {
-+			lab_g3_w(g, 0x137320, 0x00000103, true);
-+			lab_g3_w(g, 0x137330, 0x81200606, true);
-+			lab_g3_w(g, 0x132004, g->coef, true);
-+			lab_g3_w(g, 0x132000, lab_g3_cur(g, 0x132000) | 0x00000001, true);
-+			lab_g3_lockwait(g);
++			lab_g3_program_plls(g);
 +		}
++	} else if (g->gf119) {
++		lab_g3_w(g, 0x137310, (lab_g3_cur(g, 0x137310) & ~0x3f00) | 0x1000, false);
++		lab_g3_w(g, 0x137300, 0x103, false);
++		lab_g3_w(g, 0x10f830, lab_g3_cur(g, 0x10f830) | 6, false);
 +	} else if (!tgt_pll) {			/* divider -> divider: the code changes in place */
 +		lab_g3_w(g, 0x137310, div, false);
 +	}
@@ -3701,7 +3810,7 @@
 +		lab_g3_w(g, 0x10f910, lab_g3_cur(g, 0x10f910) | 0x00002000, false);
 +		lab_g3_w(g, 0x10f914, lab_g3_cur(g, 0x10f914) | 0x00002000, false);
 +		lab_g3_w(g, 0x10f658, 0x00000000, false);
-+		for (i = 0; i < LAB_G3_FBPA; i++) {	/* line registers: bit 1 of every nibble = frequency not above 750 MHz */
++		for (i = 0; i < (g->gf119 ? 1 : LAB_G3_FBPA); i++) {	/* line registers: bit 1 of every nibble = frequency not above 750 MHz */
 +			static const u16 off[] = { 0x620, 0x628, 0x630 };
 +
 +			for (k = 0; k < 3; k++) {
@@ -3710,19 +3819,24 @@
 +				lab_g3_w(g, reg, (lab_g3_cur(g, reg) & ~0x22222222) | line, false);
 +			}
 +		}
-+		if (mhz > 500)
++		if (!g->gf119 && mhz > 500)
 +			lab_g3_w(g, 0x10f830, lab_g3_cur(g, 0x10f830) & ~0x00000006, false);
 +	}
++	if (g->gf119)
++		lab_g3_w(g, 0x10f830, lab_g3_cur(g, 0x10f830) & ~6, false);
 +	if (tgt_pll) {
-+		lab_g3_w(g, 0x137370, 0x00000003, true);
++		lab_g3_w(g, 0x137370, g->gf119 ? 1 : 3, true);
 +		lab_g3_w(g, 0x137380, 0x00000001, true);
-+		lab_g3_w(g, 0x137360, 0x00000002, true);
++		lab_g3_w(g, 0x137360, g->gf119 ? 0 : 2, true);
 +	}
 +	lab_g3_w(g, 0x10f090, 0x4000007f, true);
 +	lab_g3_w(g, 0x10f210, 0x80000000, true);
 +	lab_g3_wait(g, dllwait);
 +
 +	/* memory is clocked again: mode registers and timings */
++	if (g->gf119)
++		lab_g3_w(g, 0x10f60c, (lab_g3_cur(g, 0x10f60c) & ~0x10000000) |
++			 ((L->M[0] + (L->M[1] << 8)) > 450 ? 0x10000000 : 0), false);
 +	built0 = lab_g3_cur(g, 0x10f300);
 +	old0 = built0 & ~0x00000100;
 +	if (!dlloff) {
@@ -3747,15 +3861,16 @@
 +	lab_g3_w(g, 0x10f298, (lab_g3_cur(g, 0x10f298) & 0xff000000) | T[0] << 16 | T[1] << 8 | 0x11, false);
 +	lab_g3_w(g, 0x10f29c, (lab_g3_cur(g, 0x10f29c) & ~0x0000ffff) | T[0x14] << 9 | T[0x15] << 5 | T[0x0d], false);
 +	lab_g3_w(g, 0x10f2a0, (lab_g3_cur(g, 0x10f2a0) & ~0x001f8000) | T[0x0c] << 15, false);
-+	lab_g3_w(g, 0x10f200, (lab_g3_cur(g, 0x10f200) & ~0x00001000) | ((r2 & 0x08) ? 0 : 0x00001000), false);
-+	lab_g3_w(g, 0x10f604, (lab_g3_cur(g, 0x10f604) & ~0xf1000000) | ((r2 & 0x20) ? 0xf0000000 : 0) |
++	lab_g3_w(g, 0x10f200, (lab_g3_cur(g, 0x10f200) & ~0x00001000) | ((g->gf119 ? (L->M[0] + (L->M[1] << 8)) > 450 : !(r2 & 8)) ? 0x1000 : 0), false);
++	if (!g->gf119)
++		lab_g3_w(g, 0x10f604, (lab_g3_cur(g, 0x10f604) & ~0xf1000000) | ((r2 & 0x20) ? 0xf0000000 : 0) |
 +			      ((r2 & 0x04) ? 0 : 0x01000000), false);
 +	lab_g3_w(g, 0x10f614, (lab_g3_cur(g, 0x10f614) & ~0xf0000100) | (u32)(T[0x18] & 0x0f) << 28 | (r2 & 1) << 8, false);
 +	lab_g3_w(g, 0x10f610, (lab_g3_cur(g, 0x10f610) & ~0xf0000100) | (u32)(T[0x18] & 0x0f) << 28 | ((r2 >> 1) & 1) << 8, false);
-+	lab_g3_w(g, 0x10f808, lab_g3_f808(L) | (lab_g3_cur(g, 0x10f808) & 0x40000000), false);
++	lab_g3_w(g, 0x10f808, lab_g3_f808(L) | (g->gf119 && b4 ? 0x20 : 0) | (lab_g3_cur(g, 0x10f808) & 0x40000000), false);
 +	if (b4)
 +		lab_g3_w(g, 0x1373ec, lab_g3_cur(g, 0x1373ec) & ~0x00020000, false);
-+	lab_g3_w(g, 0x1373f8, (lab_g3_cur(g, 0x1373f8) & ~0x00000005) | ((r2 & 1) ? 0x00000005 : 0), false);
++	lab_g3_w(g, 0x1373f8, (lab_g3_cur(g, 0x1373f8) & ~(g->gf119 ? 1u : 5u)) | ((r2 & 1) ? (g->gf119 ? 1 : 5) : 0), false);
 +	lab_g3_w(g, 0x10f870, (R[0x0d] & 0x0f) * 0x11111111, true);
 +	/* 26.11: 0x10f618 only where the VBIOS uses it. On boards whose value for it (low nibble of ramcfg byte 3) is zero
 +	 * at every memory level NVIDIA never reads or writes the register (GT 630M, Quadro 600 recordings); it reads it
@@ -3776,7 +3891,7 @@
 +	 * Bits 16 and 19 (0x00090000): meaning unknown, set in every NVIDIA write of this register. */
 +	mirror = (r2 & 1) << 27 | (u32)(T[0x18] & 0x07) << 6;
 +	if (!dlloff || (lab_g3_cur(g, 0x100c00) & 0x080001c0) != mirror)
-+		lab_g3_w(g, 0x100c00, (lab_g3_cur(g, 0x100c00) & ~0x080001c0) | 0x00090000 | mirror, false);
++		lab_g3_w(g, 0x100c00, (lab_g3_cur(g, 0x100c00) & ~0x080001c0) | (g->gf119 ? 0 : 0x00090000) | mirror, false);
 +	if (!dlloff) {
 +		lab_g3_w(g, 0x10f300, mr0 | 0x00000100, true);
 +		lab_g3_wait(g, 1000);
@@ -3790,10 +3905,14 @@
 +	lab_g3_w(g, 0x10f830, v | 0x01000000, true);
 +	lab_g3_w(g, 0x10f830, v, true);
 +	lab_g3_op(g, 0x20, 2, 0x00000000, 0x00000000);
-+	lab_g3_op(g, 0x34, 1, 0x0000000b, 0);
-+
-+	lab_g3_w(g, 0x100b0c, 0x00080028, true);
-+	lab_g3_w(g, 0x611200, 0x00003330, true);
++	if (g->gf119) {
++		if (g->display)
++			lab_g3_w(g, 0x62c000, 0x03030300, true);
++	} else {
++		lab_g3_op(g, 0x34, 1, 0x0b, 0);
++		lab_g3_w(g, 0x100b0c, 0x00080028, true);
++		lab_g3_w(g, 0x611200, 0x00003330, true);
++	}
 +	lab_g3_w(g, 0x10f200, lab_g3_cur(g, 0x10f200) | 0x00000800, true);
 +	lab_g3_op(g, 0x16, 1, 0x00000000, 0);
 +	return !g->err;
@@ -3875,7 +3994,7 @@
 +		rammap = nvbios_rammapEp(bios, 0, &ver, &hdr, &cnt, &len, &cfg);
 +	else
 +		rammap = nvbios_rammapEm(bios, mhz, &ver, &hdr, &cnt, &len, &cfg);
-+	if (!rammap || ver != 0x10 || hdr < 0x09 || hdr > sizeof(lv->M))
++	if (!rammap || ver != 0x10 || hdr < (subdev->device->chipset == 0xd9 ? 0x0b : 0x09) || hdr > sizeof(lv->M))
 +		return -EINVAL;
 +	strap = nvbios_ramcfg_index(subdev);
 +	if (strap >= cnt || len < 0x0e || len > sizeof(lv->R))
@@ -3901,6 +4020,12 @@
 +static u32
 +lab_gen_cur_khz(struct nvkm_device *device, bool *pll)
 +{
++	if (device->chipset == 0xd9) {
++		int khz;
++		*pll = !(nvkm_rd32(device, 0x137360) & 3);
++		khz = nvkm_clk_read(device->clk, nv_clk_src_mem);
++		return khz > 0 ? khz : 0;
++	}
 +	if ((nvkm_rd32(device, 0x137360) & 0x00000003) == 0x00000002) {
 +		u32 c = nvkm_rd32(device, 0x132004), r = nvkm_rd32(device, 0x137330);
 +		u32 P = (c >> 16) & 0x3f, N = (c >> 8) & 0xff, M = c & 0xff, ref = 1620000;
@@ -3944,6 +4069,12 @@
 +{
 +	bool pll = (nvkm_rd32(device, 0x137360) & 0x00000003) == 0x00000002;
 +
++	if (g->gf119)
++		return !(nvkm_rd32(device, 0x137360) & 3) &&
++			(nvkm_rd32(device, 0x137390) & 0x20002) == 0x20002 &&
++			nvkm_rd32(device, 0x10fe24) == g->refcoef &&
++			nvkm_rd32(device, 0x132004) == g->coef &&
++			nvkm_clk_read(device->clk, nv_clk_src_mem) == g->got_khz;
 +	if (g->tgt_pll)
 +		return pll && nvkm_rd32(device, 0x132004) == g->coef;
 +	return !pll && ((nvkm_rd32(device, 0x137310) >> 8) & 0x3f) == g->div;
@@ -3996,13 +4127,20 @@
 +	if (ram->base.type != NVKM_RAM_TYPE_DDR3)
 +		return false;
 +	n = lab_gen_levels(subdev, mhz, flag, LAB_GEN_LEVELS);
-+	if (nvkm_rd32(device, 0x022438) != 1 || nvkm_rd32(device, 0x02243c) != LAB_G3_FBPA)
++	if (device->chipset == 0xd9) {
++		if (nvkm_rd32(device, 0x022438) != 1 || nvkm_rd32(device, 0x02243c) != 1 ||
++		    (nvkm_rd32(device, 0x022554) & 1))
++			why = "unsupported GF119 memory topology";
++		else if (ram->refpll.refclk != 405000 || ram->refpll.reg != 0x132020 ||
++			 ram->mempll.reg != 0x132000)
++			why = "unsupported GF119 dual PLL table";
++	} else if (nvkm_rd32(device, 0x022438) != 1 || nvkm_rd32(device, 0x02243c) != LAB_G3_FBPA)
 +		why = "the memory is not one partition with two controllers";
-+	else if (n <= 0)
++	if (!why && n <= 0)
 +		why = "no VBIOS level table 4.0 with a memory entry";
-+	else if (ram->mempll.reg != 0x132000 || ram->mempll.refclk != 405000)
++	else if (!why && device->chipset != 0xd9 && (ram->mempll.reg != 0x132000 || ram->mempll.refclk != 405000))
 +		why = "the VBIOS memory PLL is not 0x132000 with a 405 MHz reference";
-+	else if (lab_gen_level(subdev, 0, true, &lv))
++	else if (!why && lab_gen_level(subdev, 0, true, &lv))
 +		why = "the VBIOS memory tables (rammap, ramcfg, timing) are not version 1.0 of the known size";
 +	lab_gen_f618 = false;
 +	for (i = 0; !why && i < n; i++) {
@@ -4021,6 +4159,8 @@
 +	for (i = 0; i < n; i++)
 +		p += scnprintf(list + p, sizeof(list) - p, "%s%u (%s)", i ? ", " : "", mhz[i],
 +			       lab_gen_want_pll(flag[i], mhz[i]) ? "PLL" : "divider");
++	if (device->chipset == 0xd9)
++		nvkm_info(subdev, "LAB GF119 DDR3: one controller, dual PLL, native MEMX display sequence\n");
 +	nvkm_info(subdev, "LAB gen: DDR3 memory scripts can be built from the VBIOS and the register state here; memory levels, MHz: %s; register 0x10f618 is %s by this VBIOS. lab_mem_gen=%u (2 build and print, switch by the recorded scripts as before; 1 build and run; 0 recorded scripts only)\n",
 +		  list, lab_gen_f618 ? "used" : "not used", lab_mem_gen);
 +	return true;
@@ -4045,20 +4185,36 @@
 +	if (n <= 0)
 +		return -EINVAL;
 +	memset(g, 0, sizeof(*g));
++	g->gf119 = device->chipset == 0xd9;
 +	g->rd = lab_gen_rd;
 +	g->priv = device;
 +	g->run = -1;
-+	g->display = true;	/* as NVIDIA at run time; with no active head the frame wait is skipped by the PMU code */
++	g->display = !g->gf119 || device->disp;	/* as NVIDIA at run time; with no active head the frame wait is skipped by the PMU code */
 +	g->f618 = lab_gen_f618;
 +	g->tgt_mhz = freq / 1000;
 +	for (i = 0; i < n; i++)
-+		if (mhz[i] == g->tgt_mhz)
++		if (mhz[i] == g->tgt_mhz) {
 +			f = flag[i];
++			break;
++		}
++	if (g->gf119 && i == n)
++		return -EINVAL;
 +	g->tgt_pll = lab_gen_want_pll(f, g->tgt_mhz);
 +	cur_khz = lab_gen_cur_khz(device, &on_pll);
++	g->cur_khz = cur_khz;
 +	cur_mhz = lab_gen_snap(mhz, n, cur_khz);
 +	g->on_pll = on_pll;
 +	lab_gen_more = false;
++	if (g->gf119 && !on_pll && g->tgt_mhz != 405) {
++		/* The captures establish the low PLL level before the first raise. */
++		for (i = 0; i < n; i++)
++			if (mhz[i] == 405 && lab_gen_want_pll(flag[i], 405))
++				break;
++		if (i == n || !g->tgt_pll)
++			return -EOPNOTSUPP;
++		g->tgt_mhz = 405;
++		lab_gen_more = !dry;
++	}
 +	if (!on_pll && !g->tgt_pll && g->tgt_mhz > cur_mhz && !READ_ONCE(lab_mem_gen_updiv)) {
 +		/* divider -> divider upwards: no recording of this kind; go through the highest PLL level */
 +		for (i = 0; i < n; i++)
@@ -4074,6 +4230,15 @@
 +		g->tgt_mhz = via;
 +		g->tgt_pll = true;
 +		lab_gen_more = !dry;
++	}
++	if (g->gf119) {
++		const struct nvbios_pll *r = &ram->refpll;
++		u32 sel = nvkm_rd32(device, 0x137360) & 3;
++		if (sel == 2 || !cur_khz)
++			return -EINVAL;
++		g->refpll = (struct lab_g3_pll) {
++			r->refclk, r->vco1.min_freq, r->vco1.max_freq, r->vco1.min_inputfreq, r->vco1.max_inputfreq,
++			r->vco1.min_m, r->vco1.max_m, r->vco1.min_n, r->vco1.max_n, r->min_p, r->max_p };
 +	}
 +	g->pll.refclk = ram->mempll.refclk;
 +	g->pll.min_freq = ram->mempll.vco1.min_freq;
@@ -4142,7 +4307,8 @@
 +		nvkm_info(subdev, "LAB gen GT 630M: NVIDIA init state: 0x10f440 %08x -> %08x, 0x10f160 %08x -> %08x\n",
 +			  a, nvkm_rd32(device, 0x10f440), c, nvkm_rd32(device, 0x10f160));
 +	}
-+	lab_rp611 = nvkm_rd32(device, 0x611200);
++	if (!g->gf119)
++		lab_rp611 = nvkm_rd32(device, 0x611200);
 +	lab_memx_head = -1;		/* 27.11: set by the frame wait while the script is put together */
 +	ret = ram_init(&ram->fuc, ram->base.fb);
 +	if (ret)
@@ -8858,20 +9024,32 @@
 +	ret = ram_exec(&ram->fuc, true);
 +	us = ktime_us_delta(ktime_get(), t0);
 +	lab_armed = false;
-+	nvkm_info(subdev, "LAB replay %s: выполнен за %lld мкс (op13×%u op34=%u syncwait=%u), ret %d; 0x137310=%08x 0x1373f0=%08x 0x137360=%08x 0x132000=%08x 0x132004=%08x 0x10f290=%08x 0x10f300=%08x 0x611200=%08x; память теперь %d МГц\n",
-+		  st->name, us, lab_mem_op13, lab_mem_op34, lab_mem_syncwait, ret, nvkm_rd32(device, 0x137310), nvkm_rd32(device, 0x1373f0),
-+		  nvkm_rd32(device, 0x137360), nvkm_rd32(device, 0x132000), nvkm_rd32(device, 0x132004), nvkm_rd32(device, 0x10f290),
-+		  nvkm_rd32(device, 0x10f300), nvkm_rd32(device, 0x611200), lab_cur_mhz(device));
-+	/* 27.11: what the PMU measured itself (pmu/memx.c): which head the frame wait was put on, how long the video memory
-+	 * was stopped, and whether each head was in vertical blanking when the script ended */
-+	nvkm_info(subdev, "LAB replay %s: frame wait on head %d; video memory stopped for %u ns; PMU inputs at the end %08x (in blanking: head 0 %s, head 1 %s)\n",
-+		  st->name, lab_memx_head, lab_memx_ns, lab_memx_in, (lab_memx_in & 0x00000008) ? "yes" : "no",
-+		  (lab_memx_in & 0x00000020) ? "yes" : "no");
++	if (st->gen && device->chipset == 0xd9 && ram->base.type == NVKM_RAM_TYPE_DDR3) {
++		nvkm_info(subdev, "LAB GF119 DDR3 %s: MEMX ret %d after %lld us, PLL status %08x, reference %08x, memory %08x\n",
++			  st->name, ret, us, nvkm_rd32(device, 0x137390), nvkm_rd32(device, 0x10fe24),
++			  nvkm_rd32(device, 0x132004));
++	} else {
++		nvkm_info(subdev, "LAB replay %s: выполнен за %lld мкс (op13×%u op34=%u syncwait=%u), ret %d; 0x137310=%08x 0x1373f0=%08x 0x137360=%08x 0x132000=%08x 0x132004=%08x 0x10f290=%08x 0x10f300=%08x 0x611200=%08x; память теперь %d МГц\n",
++			  st->name, us, lab_mem_op13, lab_mem_op34, lab_mem_syncwait, ret, nvkm_rd32(device, 0x137310), nvkm_rd32(device, 0x1373f0),
++			  nvkm_rd32(device, 0x137360), nvkm_rd32(device, 0x132000), nvkm_rd32(device, 0x132004), nvkm_rd32(device, 0x10f290),
++			  nvkm_rd32(device, 0x10f300), nvkm_rd32(device, 0x611200), lab_cur_mhz(device));
++		if (!ret)
++			nvkm_info(subdev, "LAB replay %s: frame wait on head %d; video memory stopped for %u ns; PMU inputs at the end %08x (in blanking: head 0 %s, head 1 %s)\n",
++			  st->name, lab_memx_head, lab_memx_ns, lab_memx_in, (lab_memx_in & 0x00000008) ? "yes" : "no",
++			  (lab_memx_in & 0x00000020) ? "yes" : "no");
++	}
 +	if (st->gen) {		/* 26.11: built script — one step; check the result, then the host writes after it */
-+		int r = lab_gen_done(subdev);
++		int r;
++		if (ret < 0) {
++			lab_gen_cur = lab_gen_more = false;
++			lab_gen_used = true;
++			lab_plan_n = lab_plan_i = 0;
++			return ret;
++		}
++		r = lab_gen_done(subdev);
 +
 +		lab_plan_n = lab_plan_i = 0;
-+		return ret < 0 ? ret : r;
++		return r;
 +	}
 +	if (lab_g5_auto_on)			/* LAB 09.12: lab_mem_g5 = 4 - the generator's own step: clock check, our host writes */
 +		return lab_g5_auto_post(subdev, ret);
@@ -8879,7 +9057,7 @@
 +		lab_g5_dry_post(subdev, st);
 +	if (lab_g5_full)			/* LAB 09.12: our host writes after the built script (lab_mem_g5 = 3) */
 +		ret = lab_g5_full_post(subdev, st, ret);
-+	else
++	else if (ret >= 0)
 +		lab_host_writes(subdev, "после скрипта", st->post, st->npost);
 +	if (ret >= 0)
 +		lab_g5_dry_end(subdev, st);
@@ -8913,7 +9091,7 @@
  int
  gf100_ram_calc(struct nvkm_ram *base, u32 freq)
  {
-@@ -142,6 +9025,28 @@
+@@ -142,6 +9203,28 @@
  	int from, mode;
  	int N1, M1, P;
  	int ret;
@@ -8942,7 +9120,7 @@
  
  	/* lookup memory config data relevant to the target frequency */
  	rammap.data = nvbios_rammapEm(bios, freq / 1000, &ver, &rammap.size,
-@@ -268,7 +9173,10 @@
+@@ -268,7 +9351,10 @@
  	ram_wr32(fuc, 0x100b0c, 0x00080012);
  // 0x00030014 // 0x00000000 // 0x02b5f070
  // 0x00030014 // 0x00010000 // 0x02b5f070
@@ -8954,7 +9132,7 @@
  // 0x00020034 // 0x0000000a
  // 0x00030020 // 0x00000001 // 0x00000000
  
-@@ -322,7 +9230,7 @@
+@@ -322,7 +9408,7 @@
  		ram_wr32(fuc, 0x10f344, 0x00600009);
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700008);
@@ -8963,7 +9141,7 @@
  		ram_wr32(fuc, 0x10f830, 0x00300017);
  		gf100_ram_train(fuc, 0x80021001);
  		gf100_ram_train(fuc, 0x80081001);
-@@ -333,7 +9241,8 @@
+@@ -333,7 +9419,8 @@
  // 0x00030020 // 0x00000000 // 0x00000000
  // 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -8973,7 +9151,7 @@
  	} else {
  		ram_wr32(fuc, 0x10f800, 0x00001800);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
-@@ -376,7 +9285,7 @@
+@@ -376,7 +9463,7 @@
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700000);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
@@ -8982,7 +9160,7 @@
  
  		gf100_ram_train(fuc, 0x800e1008);
  
-@@ -386,7 +9295,8 @@
+@@ -386,7 +9473,8 @@
  	// 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -8992,7 +9170,7 @@
  		ram_nsec(fuc, 100000);
  		ram_wr32(fuc, 0x10f9b0, 0x05313f41);
  		ram_wr32(fuc, 0x10f9b4, 0x00002f50);
-@@ -408,6 +9318,10 @@
+@@ -408,6 +9496,10 @@
  {
  	struct gf100_ram *ram = gf100_ram(base);
  	struct nvkm_device *device = ram->base.fb->subdev.device;
@@ -9003,7 +9181,7 @@
  	ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
  	return 0;
  }
-@@ -416,6 +9330,14 @@
+@@ -416,6 +9508,14 @@
  gf100_ram_tidy(struct nvkm_ram *base)
  {
  	struct gf100_ram *ram = gf100_ram(base);
@@ -9018,7 +9196,7 @@
  	ram_exec(&ram->fuc, false);
  }
  
-@@ -445,6 +9367,7 @@
+@@ -445,6 +9545,7 @@
  		return 0;
  	}
  
@@ -9026,7 +9204,7 @@
  	/* prepare for ddr link training, and load training patterns */
  	for (i = 0; i < 0x30; i++) {
  		nvkm_wr32(device, 0x10f968, 0x00000000 | (i << 8));
-@@ -580,6 +9503,11 @@
+@@ -580,6 +9681,11 @@
  	if (ret)
  		return ret;
  
@@ -9038,7 +9216,7 @@
  	ret = nvbios_pll_parse(bios, 0x0c, &ram->refpll);
  	if (ret) {
  		nvkm_error(subdev, "mclk refpll data not found\n");
-@@ -592,6 +9520,11 @@
+@@ -592,6 +9698,11 @@
  		return ret;
  	}
  
@@ -9066,8 +9244,26 @@
  int
  nvkm_memx_fini(struct nvkm_memx **pmemx, bool exec)
  {
-@@ -90,6 +97,8 @@
- 			      memx->base, finish);
+@@ -76,6 +83,7 @@
+ 	struct nvkm_subdev *subdev = &pmu->subdev;
+ 	struct nvkm_device *device = subdev->device;
+ 	u32 finish, reply[2];
++	int ret;
+ 
+ 	/* flush the cache... */
+ 	memx_out(memx);
+@@ -86,10 +94,16 @@
+ 
+ 	/* call MEMX process to execute the script, and wait for reply */
+ 	if (exec) {
+-		nvkm_pmu_send(pmu, reply, PROC_MEMX, MEMX_MSG_EXEC,
+-			      memx->base, finish);
++		ret = nvkm_pmu_send(pmu, reply, PROC_MEMX, MEMX_MSG_EXEC,
++				    memx->base, finish);
++		if (ret) {
++			kfree(memx);
++			return ret;
++		}
  		nvkm_debug(subdev, "Exec took %uns, PMU_IN %08x\n",
  			   reply[0], reply[1]);
 +		lab_memx_ns = reply[0];		/* LAB: for the lab log (fb/ramgf100.c) */
@@ -9075,7 +9271,7 @@
  	}
  
  	kfree(memx);
-@@ -147,10 +156,12 @@
+@@ -147,10 +161,12 @@
  
  	if (px == 0) {
  		nvkm_debug(subdev, "WAIT VBLANK !NO ACTIVE HEAD\n");

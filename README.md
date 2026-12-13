@@ -11,7 +11,7 @@ and applications and send us a kernel log. A clean run helps us confirm another 
 
 ## Tested cards
 
-Results as of 11 December 2026. **Generated** means the driver built and ran the memory script on the card.
+Results as of 13 December 2026. **Generated** means the driver built and ran the memory script on the card.
 **Replay** means the driver changed the memory clock using a script previously recorded on that board.
 
 | Card | Chip and memory | Core reclocking | Memory reclocking |
@@ -23,7 +23,7 @@ Results as of 11 December 2026. **Generated** means the driver built and ran the
 | GeForce GT 630 (ASUS) | GF108, DDR3 | Working | Replay. 71 switches in three hours of use and games. A display glitch remains with two monitors |
 | GeForce GT 730 4 GB | GF108, DDR3 | Working | Driver identified the two memory levels. Memory stayed at boot clock in the reported run. [Tester report](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7253504533) |
 | NVS 315 | GF119 | Working | Untested |
-| GeForce 610M | GF119 | Some transitions failed and the GPU temporarily disappeared from the bus | Stayed at boot clock. [Tester report](https://github.com/xnderv/nouveau-fix/issues/5) |
+| GeForce 610M (ASUS K53SD) | GF119, DDR3 | Some transitions failed and the GPU temporarily disappeared from the bus | Stayed at 405 MHz in the previous build. The new single-controller generator is available for testing. [Tester report](https://github.com/xnderv/nouveau-fix/issues/5) |
 | NVS 5200M (Dell) | GF108, GDDR5 | Awaiting a run | Recording available |
 | GeForce GTX 550 Ti (Palit) | GF116, GDDR5 | Five clean transitions in a core-only run | GPU fault after a replayed switch from 324 to 2052 MHz. Generated execution unverified. [Tester report](https://github.com/xnderv/nouveau-fix/issues/7) |
 
@@ -37,8 +37,9 @@ kernel, check which clocks changed, collect a log or return to your distribution
 The default build compares generated scripts where a recorded transition is available. Memory can stay at boot
 clock on a new board. The guide explains when to enable generated execution for everyday use.
 
-## Status (11 Dec 2026)
+## Status (13 Dec 2026)
 
+- Single-controller GF119 DDR3 boards can now run generated memory transitions. Five NVIDIA traces cover 405 MHz and raises to 500, 600, 800 or 900 MHz. The first live Nouveau results are pending. [GF119 tester instructions](docs/TESTING-memory-ddr3.md#first-gf119-run)
 - The governor runs inside the driver. Core clocks, dividers, PLL settings and voltages come from the VBIOS.
   We checked clock-route selection against [473 Fermi VBIOS images](docs/2026-11-21/vbios-hit.md).
 - On the Quadro 600, glmark2 rose from 749 to 1498 when memory reclocking was enabled. Raising core clocks alone
@@ -112,7 +113,7 @@ The full lab tree also includes `0003`, which fixes HDMI setup on older kernels 
 | Path | Contents |
 |---|---|
 | `docs/TESTING-core.md` | how to test the build on your card |
-| `docs/TESTING-memory-ddr3.md` | memory reclocking on GF108 cards with DDR3: scripts built from the VBIOS |
+| `docs/TESTING-memory-ddr3.md` | generated DDR3 memory reclocking on GF108 and single-controller GF119 |
 | `docs/TESTING-memory-gddr5.md` | GDDR5 generator, comparison and execution on hardware |
 | `docs/deviations.md` | VBIOS errors, NVIDIA misses, nouveau bugs — and what we do |
 | `docs/model/` | the model of NVIDIA's behaviour (Russian), register coverage |
