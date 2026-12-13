@@ -19,7 +19,7 @@ Results as of 13 December 2026. **Generated** means the driver built and ran the
 | GeForce GTX 560 Ti (Gigabyte) | GF114, GDDR5 | Automatic under load | Generated. 940 switches overnight and 42 more with HDMI active |
 | Quadro 600 (HP) | GF108, DDR3 | Automatic under load | Generated. 507 switches across all three levels, including module reload and suspend/resume |
 | GeForce GT 630M (Medion laptop) | GF108, DDR3 | Working | Generated. Direct transitions, module reload at the top level and suspend/resume passed. [Tester report](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7268728130) |
-| GeForce GTS 450 (Gigabyte) | GF106, GDDR5 | Working | Replay. Memory followed the core through three levels. [Tester report](https://github.com/xnderv/nouveau-fix/issues/1) |
+| GeForce GTS 450 (Gigabyte) | GF106, GDDR5 | Automatic under load (07/0f) | Generated. 103 switches from 324 to 1804 MHz and 103 returns in 3 h 52 min under X11 at 1080p. An earlier replay test covered three levels. [Tester report](https://github.com/xnderv/nouveau-fix/issues/1#issuecomment-7671292049) |
 | GeForce GT 630 (ASUS) | GF108, DDR3 | Working | Replay. 71 switches in three hours of use and games. A display glitch remains with two monitors |
 | GeForce GT 730 4 GB | GF108, DDR3 | Working | Driver identified the two memory levels. Memory stayed at boot clock in the reported run. [Tester report](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7253504533) |
 | NVS 315 | GF119 | Working | Untested |
