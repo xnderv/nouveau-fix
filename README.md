@@ -91,19 +91,21 @@ values from its tables. A recording of the NVIDIA driver on your card (`trace/`,
 
 ## Patches
 
-Tester build (`lab/tester-build.sh`): `0001` + `lab/0002` (one of three variants, picked for your kernel) + `0004` + `0006` + `lab/0007`.
+The tester build applies six patches. The three upstream submissions are taken directly from `docs/upstream/`.
 
-- `0001` — a GPU hang when a Chromium-based app deletes an engine object while its channel is busy. **Sent upstream**
-  23 Oct 2026 (v2 the same day): [lore](https://lore.kernel.org/dri-devel/20261023144219.46478-1-xnderv@yandex.com/).
-- `lab/0002` — clocks computed from the VBIOS, with a `lab_*` switch for every step (`-v7.2`, `-v7.3`: the same for kernels
-  that already have upstream's own clk fixes). Rebuilt from the lab tree by `lab/regen-patches.sh`.
-- `0003` — HDMI refused when the monitor supports SCDC and the GPU does not; fixed upstream (`1717fcc5be57`), kept for 7.0.x.
-- `0004` — load counting in the PMU firmware and the in-driver governor.
-- `lab/0007` — GDDR5 memory generator and driver hooks. The default `lab_mem_g5=2` compares at recorded steps.
-- `0005` — HDMI AVI InfoFrame ITC (lab).
-- `0006` — the fan could drop to 3 %: the PWM duty was read back with the update bit set. **Sent upstream** 25 Oct 2026:
-  [lore](https://lore.kernel.org/dri-devel/20261025101640.49779-1-xnderv@yandex.com/).
-- `archive/stable-2026-10/` — the first, board-specific driver (`0010`) for the reference board only; retired.
+| Upstream patch | Purpose |
+| --- | --- |
+| abi16 v2 | Wait for outstanding channel work before destroying an engine object. |
+| Fan PWM v3, 1/2 | Mask the update bit when reading the fan duty cycle on the NV50 path. |
+| Fan PWM v3, 2/2 | Apply the same correction on the GF119 path. |
+
+| Fermi lab patch | Purpose |
+| --- | --- |
+| `0002` | Program core and hub clocks and voltage, apply grouped VID on GF117/GF119, and report the transition result. The builder selects the variant for the kernel's clock code. |
+| `0004` | Measure GPU load in the PMU's PERF firmware and choose a performance level in the kernel governor. |
+| `0007` | Generate and execute DDR3 and GDDR5 memory transitions and collect memory-script diagnostics. |
+
+Two HDMI patches are available for the full lab tree. `0003` fixes HDMI setup on older kernels when a monitor advertises SCDC and the GPU lacks it. `0005` provides the optional `lab_hdmi_itc` switch for marking HDMI output as graphics content. The original board-specific GF114 driver is in `archive/stable-2026-10/`.
 
 ## Where things are
 

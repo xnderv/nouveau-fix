@@ -14,7 +14,7 @@ bash lab/tester-build.sh
 bash lab/tester-build.sh install
 ```
 
-For an existing checkout, update its main branch with `git pull --ff-only` before building. The build selects the kernel-specific patches and adds `lab/0007-LAB-gddr5-memory-generator.patch` last. Installation requests sudo and updates the boot image. Reboot into the same kernel. If Secure Boot rejects the module, follow your distribution's module-signing procedure. The stock module remains available for rollback.
+For an existing checkout, update its main branch with `git pull --ff-only` before building. The build selects the kernel-specific patches and applies the DDR3 and GDDR5 memory patch `lab/0007-LAB-fermi-memory-reclock.patch`. Installation requests sudo and updates the boot image. Reboot into the same kernel. If Secure Boot rejects the module, follow your distribution's module-signing procedure. The stock module remains available for rollback.
 
 ## First run on any Fermi GDDR5 card
 

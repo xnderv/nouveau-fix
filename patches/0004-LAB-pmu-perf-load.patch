@@ -2231,13 +2231,13 @@ not reproduce it, test 116). lab_perf_drop / lab_perf_flood are experiment keys.
 +
 +	if (mode == 1) {
 +		nvkm_info(&pmu->subdev, "LAB gov: ТЕНЬ -> %02x (%s, загрузка %u‰)\n", nxt, why, load);
++		lab_gov_st.cur = nxt;
 +	} else {
-+		ret = nvkm_clk_ustate(clk, nxt, 0);
-+		ret |= nvkm_clk_ustate(clk, nxt, 1);
++		ret = nvkm_clk_ustate(clk, nxt, NVKM_CLK_POWER_BOTH);
++		lab_gov_st.cur = lab_gov_cur_pstate(clk);
 +		nvkm_info(&pmu->subdev, "LAB gov: -> %02x (%s, загрузка %u‰), ret %d, режим теперь %02x\n",
-+			  nxt, why, load, ret, lab_gov_cur_pstate(clk));
++			  nxt, why, load, ret, lab_gov_st.cur);
 +	}
-+	lab_gov_st.cur = nxt;
 +	lab_gov_st.hi = lab_gov_st.mid = lab_gov_st.low = 0;
 +	lab_gov_st.last = jiffies;
 +}

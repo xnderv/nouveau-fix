@@ -2,7 +2,7 @@
 # ПОКРЫТИЕ МОДЕЛИ (26.10). Вселенная — всё, что драйвер NVIDIA 390 пишет в карту при смене уровня на нашей GTX 560 Ti:
 #   - записи хоста в окнах переходов записи try7 (10 переходов под нагрузкой), минус фон: регистры, которые пишутся и в
 #     таких же по длине «тихих» окнах через 2 с после каждого перехода;
-#   - регистры внутри скриптов памяти PMU и списков записей рядом с ними (массивы lab_nv_* в lab/0002).
+#   - регистры внутри скриптов памяти PMU и списков записей рядом с ними (массивы lab_nv_* в lab/0007).
 # Для каждого регистра в docs/model/registers.tsv руками записано:
 #   что   — повт (повторяем по умолчанию) | ключ (только лабораторным ключом) | свой (та же функция своим способом) |
 #           нет (не повторяем) | вне (служебное, к модели не относится);
@@ -17,7 +17,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 TJSON = os.path.join(ROOT, 'docs/model/try7-transitions.json')
 TSV = os.path.join(ROOT, 'docs/model/registers.tsv')
 OUT = os.path.join(ROOT, 'docs/model/coverage.md')
-PATCH = os.path.join(ROOT, 'lab/0002-LAB-fermi-reclock-instrumented.patch')
+PATCH = os.path.join(ROOT, 'lab/0007-LAB-fermi-memory-reclock.patch')
 BAR0 = 0xf4000000
 # переходы в записи try7, с (nvidia-vs-lab-map.md, раздел 17); первый (233,06 — загрузка драйвера) не берём
 TRANS = [277.02, 285.05, 296.05, 329.02, 337.05, 351.52, 363.02, 371.05, 386.99, 438.18]
@@ -59,7 +59,7 @@ def extract(path):
     print(f'регистров с записями в окнах: {len(regs)}, из них фоновых: {sum(1 for r in regs.values() if r["background"])}')
 
 def script_regs():
-    """Регистры, которые пишут скрипты памяти NVIDIA и списки рядом с ними (массивы lab_nv_* в lab/0002)."""
+    """Регистры, которые пишут скрипты памяти NVIDIA и списки рядом с ними (массивы lab_nv_* в lab/0007)."""
     src = '\n'.join(l[1:] if l.startswith('+') else l for l in open(PATCH, errors='replace').read().splitlines())
     where = collections.defaultdict(set)
     for m in re.finditer(r'static const u32 (lab_nv_\w+)\[\] = \{(.*?)\};', src, re.S):

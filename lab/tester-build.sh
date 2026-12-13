@@ -6,9 +6,7 @@
 #   bash lab/tester-build.sh install         — then install the built module (asks for sudo), depmod, boot image (update-initramfs / dracut / mkinitcpio)
 #   bash lab/tester-build.sh remove          — remove the lab module again (back to your distribution's nouveau)
 # Needs: git, make, gcc, and the headers of the running kernel (Debian/Ubuntu: sudo apt install linux-headers-$(uname -r)).
-# Patches (from this repository, in this order): 0001 (channel teardown race), lab/0002 (instrumented reclocking, core
-# clocks computed from the card's VBIOS with lab_vbios_src=1), 0004 (PMU load counters), 0006 (fan PWM read), lab/0007 (GDDR5 memory scripts),
-# lab/0008 (pstate completion and error reporting), lab/0009 (GF117/GF119 grouped VID).
+# Series: three upstream fixes and three lab patches (0002 clocks/voltage, 0004 load/governor, 0007 memory).
 # The module goes to /lib/modules/<kernel>/updates/nouveau-fix/nouveau.ko; the distribution's nouveau stays untouched.
 set -euo pipefail
 export PATH="$PATH:/usr/sbin:/sbin"   # Debian: modinfo and depmod live in /usr/sbin, not in a user PATH (sasim44, 21.11)
@@ -16,9 +14,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; KIT="$(dirname "$HERE")"
 KVER="$(uname -r)"; KBUILD="/lib/modules/$KVER/build"
 WORK="${WORK:-$HOME/nouveau-fix-build/$KVER}"
 SLOT="/lib/modules/$KVER/updates/nouveau-fix/nouveau.ko"
-PATCHES=("$KIT/patches/0001-nouveau-abi16-idle-channel-before-engobj-del.patch" "$HERE/0002-LAB-fermi-reclock-instrumented.patch"
-         "$KIT/patches/0004-LAB-pmu-perf-load.patch" "$KIT/patches/0006-nouveau-therm-mask-pwm-update-bit-on-read.patch"
-         "$HERE/0007-LAB-gddr5-memory-generator.patch" "$HERE/0008-LAB-pstate-result.patch" "$HERE/0009-LAB-gf119-group-vid.patch")
 die() { echo "STOP: $*"; exit 1; }
 
 case "${1:-build}" in
@@ -54,22 +49,7 @@ build)
         git -C "$WORK/src" checkout -q
         cp -r "$WORK/src/drivers/gpu/drm/nouveau" "$WORK/nouveau"; rm -rf "$WORK/src"
     fi
-    cd "$WORK/nouveau"
-    for P in "${PATCHES[@]}"; do
-        [ -r "$P" ] || die "patch not found: $P"
-        # a newer kernel changed the context: try the variants of this patch made for newer nouveau (e.g. ...-v7.3.patch)
-        if ! patch -p1 --dry-run -s < "$P" > "$WORK/dry.txt" 2>&1; then
-            for ALT in "${P%.patch}"-v*.patch; do
-                [ -r "$ALT" ] && patch -p1 --dry-run -s < "$ALT" > /dev/null 2>&1 && { echo "  using $(basename "$ALT") for this kernel"; P="$ALT"; break; }
-            done
-        fi
-        if patch -p1 --dry-run -s < "$P" > "$WORK/dry.txt" 2>&1; then
-            patch -p1 < "$P" > "$WORK/patch-$(basename "$P").txt" 2>&1
-            echo "  applied $(basename "$P")$(grep -qE 'fuzz' "$WORK/patch-$(basename "$P").txt" && echo ' (with fuzz — please mention it)')"
-        else
-            cat "$WORK/dry.txt"; die "$(basename "$P") does not apply to these sources. Nothing was built or installed; please send this output."
-        fi
-    done
+    bash "$HERE/apply-tester-series.sh" "$WORK/nouveau" "$WORK" "$KIT"
     echo "=== building (a few minutes)..."
     make -C "$KBUILD" M="$WORK/nouveau" -j"$(nproc)" KCFLAGS="-DLAB_REPO_REV=\\\"$REV\\\"" modules > "$WORK/build.log" 2>&1 \
         || { tail -n 25 "$WORK/build.log"; die "build failed; nothing installed. Please send $WORK/build.log"; }
