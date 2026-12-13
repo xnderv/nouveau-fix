@@ -138,6 +138,28 @@ def uses_618(vb):
     return cached
 
 
+def mode_registers(g, C, L):
+    T, cur, w = L['T'], g.cur, g.w
+    built0 = cur(0x10f300); old0 = built0 & ~0x100
+    if not L['dlloff']:
+        if C['dlloff']:
+            w(0x10f304, cur(0x10f304) & ~1, True); g.wait(1000)
+        w(0x10f300, old0 | 0x100, True); g.wait(1000); w(0x10f300, old0, True); g.wait(1000)
+    if w(0x10f320, (cur(0x10f320) & ~0x38) | CWLX[T[0x13]] << 3):
+        g.wait(1000)
+    w(0x10f300, mr0(T) | (built0 & 0x100), True); g.wait(1000)
+
+
+def controller_timings(g, L):
+    T, cur, w = L['T'], g.cur, g.w
+    w(0x10f224, (cur(0x10f224) & ~0x00ff0000) | T[0x12] << 16)
+    w(0x10f290, t290(T))
+    w(0x10f294, (cur(0x10f294) & 0xfc000000) | T[0xb] << 20 | T[0xa] << 14 | T[0x13] << 7 | (T[2] - (1 if L['dlloff'] else 0)))
+    w(0x10f298, (cur(0x10f298) & 0xff000000) | T[0] << 16 | T[1] << 8 | 0x11)
+    w(0x10f29c, (cur(0x10f29c) & ~0xffff) | T[0x14] << 9 | T[0x15] << 5 | T[0xd])
+    w(0x10f2a0, (cur(0x10f2a0) & ~0x001f8000) | T[0xc] << 15)
+
+
 def generate(vb, lim, st, cur_mhz, on_pll, tgt_mhz, tgt_pll=True, display=True):
     """скрипт перехода памяти cur -> tgt; st — текущее состояние регистров; on_pll / tgt_pll — от чего идёт такт сейчас
     и от чего должен идти после (флаг уровня в VBIOS). Возвращает (токены, регистры без известного состояния, кГц)."""
@@ -231,22 +253,9 @@ def generate(vb, lim, st, cur_mhz, on_pll, tgt_mhz, tgt_pll=True, display=True):
     g.wait(dllwait(tgt_mhz))
 
     # --- регистры режима микросхем памяти
-    built0 = cur(0x10f300); old0 = built0 & ~0x100
-    if not L['dlloff']:
-        if C['dlloff']:
-            w(0x10f304, cur(0x10f304) & ~1, True); g.wait(1000)
-        w(0x10f300, old0 | 0x100, True); g.wait(1000); w(0x10f300, old0, True); g.wait(1000)
-    if w(0x10f320, (cur(0x10f320) & ~0x38) | CWLX[T[0x13]] << 3):
-        g.wait(1000)
-    w(0x10f300, mr0(T) | (built0 & 0x100), True); g.wait(1000)
+    mode_registers(g, C, L)
 
-    # --- тайминги контроллера и управляющие биты
-    w(0x10f224, (cur(0x10f224) & ~0x00ff0000) | T[0x12] << 16)
-    w(0x10f290, t290(T))
-    w(0x10f294, (cur(0x10f294) & 0xfc000000) | T[0xb] << 20 | T[0xa] << 14 | T[0x13] << 7 | (T[2] - (1 if L['dlloff'] else 0)))
-    w(0x10f298, (cur(0x10f298) & 0xff000000) | T[0] << 16 | T[1] << 8 | 0x11)
-    w(0x10f29c, (cur(0x10f29c) & ~0xffff) | T[0x14] << 9 | T[0x15] << 5 | T[0xd])
-    w(0x10f2a0, (cur(0x10f2a0) & ~0x001f8000) | T[0xc] << 15)
+    controller_timings(g, L)
     w(0x10f200, (cur(0x10f200) & ~0x1000) | (0 if L['r2'] & 8 else 0x1000))
     w(0x10f604, (cur(0x10f604) & ~0xf1000000) | (0xf0000000 if L['r2'] & 0x20 else 0) | (0 if L['r2'] & 4 else 0x01000000))
     w(0x10f614, (cur(0x10f614) & ~0xf0000100) | (T[0x18] & 0xf) << 28 | (L['r2'] & 1) << 8)
@@ -585,4 +594,5 @@ def main():
         print(' '.join(f'0x{x:08x},' for x in to_words(toks)))
     else: sys.exit('неизвестный режим')
 
-main()
+if __name__ == "__main__":
+    main()
