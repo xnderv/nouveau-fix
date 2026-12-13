@@ -36,9 +36,10 @@ class Script(g3.Gen):
         self.pending = 0
 
 
-def generate(board, state, current, target):
+def generate(board, state, current, target, *, early_rfc=None):
     """Emit PMU words from the VBIOS, a pre-launch snapshot and a display policy.
     Bit 14 of 0x619480 predicts the display handshake in the available captures.
+    The offline audit can force either RFC ordering to test competing hypotheses.
     """
     if current not in board.flags or target not in board.flags:
         raise ValueError("requested level is absent from the VBIOS")
@@ -92,12 +93,14 @@ def generate(board, state, current, target):
     # The early RFC update occurs on the recorded 500/600 MHz raises;
     # the 800/900 MHz raises defer it. The boundary is unresolved.
     if rfc > (cur(0x10f290) & 0x1ff00):
-        if target in (500, 600):
+        if early_rfc is None:
+            # At the same 405 MHz clock the ASUS POST timing can be shorter.
+            acquire405 = source == 1 and current == target == 405 and target_khz == 405000
+            if target not in (500, 600, 800, 900) and not acquire405:
+                raise ValueError(f"{target} MHz: no evidence for ordering the refresh timing update")
+            early_rfc = target in (500, 600)
+        if early_rfc:
             w(0x10f290, cur(0x10f290) & ~0x1ff00 | rfc)
-        # On the ASUS VBIOS, POST can use a shorter RFC at the same clock.
-        # Like nouveau's GK104 DDR3 path, install the new RFC with the timings.
-        elif target not in (800, 900) and not (source == 1 and current == target == 405 and target_khz == 405000):
-            raise ValueError(f"{target} MHz: no evidence for ordering the refresh timing update")
     w(0x10f314, 1, True)
     w(0x10f210, 0, True)
     w(0x10f310, 1, True)
@@ -351,6 +354,17 @@ def write_cases(out, label, seq, board, current, target, state, before, built, r
         print('end', file=out)
 
 
+def launch_state(board, snapshot, sampled):
+    state = {int(k, 16): v for k, v in snapshot.items()}
+    for reg, value in board.vb.devinit.items():
+        if reg not in board.vb.devinit_unsure:
+            state.setdefault(reg, value)
+    for reg, value in sampled.items():
+        if reg not in state or reg == 0x619480:
+            state[reg] = value
+    return state
+
+
 def check(survey, database, detail, cases=None):
     inventory = load_json(survey / "inventory.json")
     keys = load_json(survey / "inventory-key.json")
@@ -378,15 +392,9 @@ def check(survey, database, detail, cases=None):
             expect = g3.from_words(s['words'])
             if not any(t[:2] == ('W', 0x132004) for t in expect):
                 continue
-            state = {int(k, 16): v for k, v in st.items()}
-            for reg, val in b.vb.devinit.items():
-                if reg not in b.vb.devinit_unsure:
-                    state.setdefault(reg, val)
+            state = launch_state(b, st, raw_inputs[i])
             current = frequencies[0 if seq == 0 else (seq - 1) % 2]
             target = frequencies[seq % 2]
-            for reg, value in raw_inputs[i].items():
-                if reg not in state or reg == 0x619480:
-                    state[reg] = value
             built = generate(b, state, current, target)
             exact = g3.to_words(built.out) == s['words']
             total += 1
