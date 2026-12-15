@@ -23,7 +23,11 @@ for tag in "${versions[@]}"; do
     fi
 done
 
-base="$W/up-v7.0.14"
+# Generate lab diffs against the same upstream fixes as the tester build.
+# Otherwise the next regeneration silently folds MEMX fixes back into 0007.
+base="$stage/upstream"
+cp -rH "$W/up-v7.0.14" "$base"
+bash "$KIT/lab/apply-tester-series.sh" "$base" "$stage/log-upstream" --upstream-only
 clock=0002-LAB-fermi-reclock-instrumented
 perf=0004-LAB-pmu-perf-load.patch
 memory=0007-LAB-fermi-memory-reclock.patch
@@ -86,7 +90,8 @@ import filecmp
 import sys
 full, src, ram, generated = map(Path, sys.argv[1:])
 for p in full.rglob('*'):
-    if p.is_file():
+    # Cached source trees can contain backup files left by patch.
+    if p.is_file() and p.suffix != '.orig':
         f = p.relative_to(full)
         expected = generated if f == ram else src / f
         if not expected.is_file() or not filecmp.cmp(p, expected, shallow=False):

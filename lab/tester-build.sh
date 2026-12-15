@@ -6,7 +6,7 @@
 #   bash lab/tester-build.sh install         — then install the built module (asks for sudo), depmod, boot image (update-initramfs / dracut / mkinitcpio)
 #   bash lab/tester-build.sh remove          — remove the lab module again (back to your distribution's nouveau)
 # Needs: git, make, gcc, and the headers of the running kernel (Debian/Ubuntu: sudo apt install linux-headers-$(uname -r)).
-# Series: three upstream fixes and three lab patches (0002 clocks/voltage, 0004 load/governor, 0007 memory).
+# Series: missing upstream fixes, then three lab patches (0002 clocks/voltage, 0004 load/governor, 0007 memory).
 # The module goes to /lib/modules/<kernel>/updates/nouveau-fix/nouveau.ko; the distribution's nouveau stays untouched.
 set -euo pipefail
 export PATH="$PATH:/usr/sbin:/sbin"   # Debian: modinfo and depmod live in /usr/sbin, not in a user PATH (sasim44, 21.11)

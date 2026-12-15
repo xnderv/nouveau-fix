@@ -1,5 +1,33 @@
 # Отправка в upstream
 
+## Исправления в сборке для тестировщиков
+
+Состояние на 15 декабря 2026 года. Каждая строка соответствует отдельному файлу и отдельной проверке при сборке.
+
+| Исправление | Отправка | Коммит Linux и первая версия с исправлением |
+|---|---|---|
+| [ABI16 v2](v2-0001-drm-nouveau-idle-channel-before-engobj-dtor.patch) | [Отправлено 23 октября](https://lore.kernel.org/nouveau/20261023152332.9420-2-xnderv@yandex.com/) | — |
+| [PWM NV50 v3, 1/2](v3-0001-drm-nouveau-therm-nv50-mask-pwm-update-bit.patch) | [Отправлено 7 декабря](https://lore.kernel.org/nouveau/20261207181439.45501-1-xnderv@yandex.com/) | — |
+| [PWM GF119 v3, 2/2](v3-0002-drm-nouveau-therm-gf119-mask-pwm-update-bit.patch) | [Серия от 7 декабря](https://lore.kernel.org/nouveau/20261207181439.45501-1-xnderv@yandex.com/) | — |
+| [MEMX 1/2, отправка команды PMU](v1-0001-drm-nouveau-pmu-propagate-memx-send-errors.patch) | [Черновик 7acba3c](https://github.com/xnderv/nouveau-fix/commit/7acba3c0eee90c5881a2929fa4d869b7c95d255c) | — |
+| [MEMX 2/2, возврат ошибки из gf100_ram_prog](v1-0002-drm-nouveau-fb-propagate-gf100-ram-exec-errors.patch) | [Черновик 2c44a6d](https://github.com/xnderv/nouveau-fix/commit/2c44a6d369a0a9b470aaeeab9bad7ace9fb1806f) | — |
+
+После принятия каждого исправления укажите в его строке коммит Linux и первый выпуск с ним. В стабильных ветках и дистрибутивах возможны отдельные переносы. Для конкретной сборки решение принимается по её исходникам.
+
+Проверка из корня проекта без изменения исходников и без сборки модуля
+
+```bash
+bash lab/apply-tester-series.sh /path/to/linux/drivers/gpu/drm/nouveau "$(mktemp -d)" --check-upstream
+```
+
+* `already present` — все изменения патча уже есть в исходниках. Сборка пропустит только этот файл.
+* `would apply` — патч нужен. При сборке появится отметка `applied`.
+* `does not match in either direction` — проверьте изменённую реализацию или частичный перенос. Проверка продолжит разбор остальных файлов и вернёт ошибку. Обычная сборка остановится.
+
+Результат для каждого файла сохраняется в `patch-<имя патча>.txt` в каталоге журналов. В `tester-build.sh` это `$WORK`. Список активных исправлений находится в `fixes` в [apply-tester-series.sh](../../lab/apply-tester-series.sh). Убирайте файл из списка, когда он больше не нужен ни одной поддерживаемой версии. Для старых ядер оставляйте его в списке.
+
+Оба патча MEMX применяются от корня Linux. Первый передаёт ошибку отправки `MEMX_MSG_EXEC`, второй передаёт результат `ram_exec()` коду управления частотами. [Серия Francesco Magazzu](https://lore.kernel.org/nouveau/20260727152821.128432-1-postadelmaga@gmail.com/) обрабатывает ошибки на следующем уровне. В лабораторном патче `0007` остаются генераторы и диагностика. Скрипт регенерации строит его относительно исходников с уже применёнными исправлениями.
+
 Первичные разборы прогонов и переписка доступны в [снимке материалов по картам и рецензиям](https://github.com/xnderv/nouveau-fix/tree/0aed03ec3ac883e4e0b3881f77688dd000ca4394/docs/upstream). Имена старых черновиков и почтовых скриптов ниже относятся к этой ревизии.
 
 ## 0001 — гонка при удалении объекта движка (abi16)

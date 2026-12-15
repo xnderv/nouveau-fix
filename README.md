@@ -94,13 +94,15 @@ values from its tables. A recording of the NVIDIA driver on your card (`trace/`,
 
 ## Patches
 
-The tester build applies six patches. The three upstream submissions are taken directly from `docs/upstream/`.
+The tester build checks five independent fixes from [docs/upstream](docs/upstream/README.md) against your Nouveau sources. It skips fixes already present, applies the missing ones, then applies the three Fermi lab patches. If a fix only partially matches, the build stops and names the patch.
 
 | Upstream patch | Purpose |
 | --- | --- |
 | abi16 v2 | Wait for outstanding channel work before destroying an engine object. |
 | Fan PWM v3, 1/2 | Mask the update bit when reading the fan duty cycle on the NV50 path. |
 | Fan PWM v3, 2/2 | Apply the same correction on the GF119 path. |
+| [MEMX 1/2](docs/upstream/v1-0001-drm-nouveau-pmu-propagate-memx-send-errors.patch) | Report a failed PMU script submission and skip reading the missing reply. |
+| [MEMX 2/2](docs/upstream/v1-0002-drm-nouveau-fb-propagate-gf100-ram-exec-errors.patch) | Return the script execution status from the stock GF100 RAM path. |
 
 | Fermi lab patch | Purpose |
 | --- | --- |

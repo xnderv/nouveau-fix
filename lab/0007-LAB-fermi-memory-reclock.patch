@@ -9333,8 +9333,8 @@
 +		return 0;
 +	if (ram->path == LAB_RAM_GENERATE || ram->path == LAB_RAM_REPLAY)
 +		return lab_replay_prog(ram);
- 	ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
- 	return 0;
+ 
+ 	return ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
  }
 @@ -416,6 +9663,14 @@
  gf100_ram_tidy(struct nvkm_ram *base)
@@ -9399,34 +9399,16 @@
  int
  nvkm_memx_fini(struct nvkm_memx **pmemx, bool exec)
  {
-@@ -76,6 +83,7 @@
- 	struct nvkm_subdev *subdev = &pmu->subdev;
- 	struct nvkm_device *device = subdev->device;
- 	u32 finish, reply[2];
-+	int ret;
+@@ -94,6 +101,8 @@
  
- 	/* flush the cache... */
- 	memx_out(memx);
-@@ -86,10 +94,16 @@
- 
- 	/* call MEMX process to execute the script, and wait for reply */
- 	if (exec) {
--		nvkm_pmu_send(pmu, reply, PROC_MEMX, MEMX_MSG_EXEC,
--			      memx->base, finish);
-+		ret = nvkm_pmu_send(pmu, reply, PROC_MEMX, MEMX_MSG_EXEC,
-+				    memx->base, finish);
-+		if (ret) {
-+			kfree(memx);
-+			return ret;
-+		}
  		nvkm_debug(subdev, "Exec took %uns, PMU_IN %08x\n",
  			   reply[0], reply[1]);
 +		lab_memx_ns = reply[0];		/* LAB: for the lab log (fb/ramgf100.c) */
 +		lab_memx_in = reply[1];
  	}
  
- 	kfree(memx);
-@@ -147,10 +161,12 @@
+ out_free:
+@@ -152,10 +161,12 @@
  
  	if (px == 0) {
  		nvkm_debug(subdev, "WAIT VBLANK !NO ACTIVE HEAD\n");
