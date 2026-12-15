@@ -1,13 +1,57 @@
-# Generated DDR3 reclocking on GF108 and GF119
+# Generated DDR3 reclocking on GF108, GF116 and GF119
 
 The tester build uses your VBIOS timings, memory configuration and current registers to build each transition.
-It recognises one memory partition with two controllers on GF108 and one partition with one controller on GF119.
-Both paths use version 1.0 memory tables. Install the [tester build](TESTING-core.md#build-and-install) and reboot.
+It recognises one memory partition with two controllers on GF108, three active partitions on GF116
+and one partition with one controller on GF119. All three profiles use version 1.0 memory tables.
+For GF116 DDR3 start with the [one-boot test](#first-gf116-ddr3-run). For other supported cards
+install the [tester build](TESTING-core.md#build-and-install) and reboot.
 Run this to see which configuration the driver recognised.
 
 ```bash
-sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF119 DDR3|LAB gen:'
+sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF116 DDR3|LAB GF119 DDR3|LAB gen:'
 ```
+
+## First GF116 DDR3 run
+
+Use the regular `main` branch. The first target is the Dell XPS L702X with the GeForce GT 555M.
+The core-only cycle passed on that laptop. **Generated memory switching still needs a hardware test.**
+Save work and keep your normal boot entry available. A graphics hang can require a forced reboot.
+
+1. Update your checkout with `git pull --ff-only` on `main` and run `bash lab/tester-build.sh`.
+   Use the printed `nouveau.ko` in your separate test image if you have one. Otherwise follow the
+   [build and install instructions](TESTING-core.md#build-and-install). Use the same kernel for the build and boot.
+2. Replace any previous test options for one boot with the following line. The helper starts in manual mode.
+
+   ```text
+   nouveau.lab_core=1 nouveau.lab_mem=1 nouveau.lab_mem_gen=1 nouveau.lab_gov=0 nouveau.lab_gov_nv=1
+   ```
+
+3. Connect AC power. Close other GPU workloads and clock controllers. From a regular desktop terminal in the
+   checkout, run `python3 lab/tester-gf116-ddr3.py`. The helper needs Python 3, sudo, journalctl, stdbuf,
+   glxgears and X11 or Xwayland. Keep the gears visible. It reads the card's frequency table and checks the
+   profile, renderer, frame progress, kernel messages, PLL results and actual clocks at each step.
+4. The helper requests `07 → 0f → 07 → 03 → 0f → 07 → 03`. On success it enables the governor,
+   resumes rendering, checks for a direct rise to `0f` and then pauses rendering while waiting for
+   `07 → 03`. It returns the governor to off when done. On this Dell the expected core/memory pairs are
+   50/135, 202/324 and 590/902 MHz. The high memory target is nominally 900 MHz.
+5. On **PASS**, send the printed `gf116-run-….tar.gz` and tell us how the desktop felt after returning to 03.
+   On **STOP**, a frozen window or visible corruption, interrupt once if needed, save the partial archive
+   and report the last visible step. No retry needed. Return to your usual boot entry.
+
+If the system locked up, boot the stock image and run the following command using the actual directory
+printed at startup. Recovery reads the saved boot journal without switching clocks.
+
+```sh
+python3 lab/tester-gf116-ddr3.py --recover ./gf116-run-XXXXXXXX
+```
+
+If the previous journal is unavailable, the partial archive is still useful. Review it before sharing.
+It includes boot and PCI identifiers, module settings, graphics output, load samples and GPU kernel messages.
+No new NVIDIA recording is needed for the Dell.
+
+The driver selects this path by GF116 memory topology and VBIOS tables. It requires three enabled partitions,
+two slices per partition, compatible dual PLLs and a 324 MHz PLL level. The helper covers three levels
+named 03, 07 and 0f. See the [trace comparison and limits](gf116-ddr3-generator.md).
 
 ## First GF119 run
 

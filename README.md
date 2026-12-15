@@ -11,7 +11,7 @@ and applications and send us a kernel log. A clean run helps us confirm another 
 
 ## Tested cards
 
-Results as of 13 December 2026. **Generated** means the driver built and ran the memory script on the card.
+Results as of 15 December 2026. **Generated** means the driver built and ran the memory script on the card.
 **Replay** means the driver changed the memory clock using a script previously recorded on that board.
 
 | Card | Chip and memory | Core reclocking | Memory reclocking |
@@ -25,6 +25,7 @@ Results as of 13 December 2026. **Generated** means the driver built and ran the
 | NVS 315 | GF119 | Working | Untested |
 | GeForce 610M (ASUS K53SD) | GF119, DDR3 | Some transitions failed and the GPU temporarily disappeared from the bus | Stayed at 405 MHz in the previous build. The new single-controller generator is available for testing. [Tester report](https://github.com/xnderv/nouveau-fix/issues/5) |
 | NVS 5200M (Dell) | GF108, GDDR5 | Awaiting a run | Recording available |
+| GeForce GT 555M (Dell XPS L702X) | GF116M, DDR3 | Core-only cycle passed at 50, 202 and 590 MHz | Three-partition generator matched all 18 NVIDIA scripts offline. First live memory test pending. [Test instructions](docs/TESTING-memory-ddr3.md#first-gf116-ddr3-run) |
 | GeForce GTX 550 Ti (Palit) | GF116, GDDR5 | Five clean transitions in a core-only run | GPU fault after a replayed switch from 324 to 2052 MHz. Generated execution unverified. [Tester report](https://github.com/xnderv/nouveau-fix/issues/7) |
 
 We also need reports for GF100, GF104 and GF110. GF117 lacks an automatic governor in this build because Nouveau
@@ -37,8 +38,9 @@ kernel, check which clocks changed, collect a log or return to your distribution
 The default build compares generated scripts where a recorded transition is available. Memory can stay at boot
 clock on a new board. The guide explains when to enable generated execution for everyday use.
 
-## Status (13 Dec 2026)
+## Status (15 Dec 2026)
 
+- Three-partition GF116 DDR3 boards can try generated memory switching from the regular tester build. [Coverage and limitations](docs/gf116-ddr3-generator.md)
 - Single-controller GF119 DDR3 boards can now run generated memory transitions. Five NVIDIA traces cover 405 MHz and raises to 500, 600, 800 or 900 MHz. The first live Nouveau results are pending. [GF119 tester instructions](docs/TESTING-memory-ddr3.md#first-gf119-run)
 - The governor runs inside the driver. Core clocks, dividers, PLL settings and voltages come from the VBIOS.
   We checked clock-route selection against [473 Fermi VBIOS images](docs/2026-11-21/vbios-hit.md).
@@ -113,7 +115,7 @@ The full lab tree also includes `0003`, which fixes HDMI setup on older kernels 
 | Path | Contents |
 |---|---|
 | `docs/TESTING-core.md` | how to test the build on your card |
-| `docs/TESTING-memory-ddr3.md` | generated DDR3 memory reclocking on GF108 and single-controller GF119 |
+| `docs/TESTING-memory-ddr3.md` | generated DDR3 memory reclocking on GF108, three-partition GF116 and single-controller GF119 |
 | `docs/TESTING-memory-gddr5.md` | GDDR5 generator, comparison and execution on hardware |
 | `docs/deviations.md` | VBIOS errors, NVIDIA misses, nouveau bugs — and what we do |
 | `docs/model/` | the model of NVIDIA's behaviour (Russian), register coverage |

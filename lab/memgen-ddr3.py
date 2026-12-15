@@ -104,6 +104,48 @@ class Gen:
         self.st[0x132000] = self.cur(0x132000) | 0x00030000        # признаки захвата читаются единицами, пока PLL работает
 
 
+def load_ddr3_rom(mg, filename, raw):
+    rom = mg.Vbios(filename, 0).rom
+    strap = int(raw, 0)
+    vb = mg.Vbios(filename, mg.ramcfg_index(rom, strap))
+    vb.raw_strap = strap
+    return vb
+
+
+def mr3_324(vb):
+    """Match the short strap-conditional VBIOS subroutine seen on GF108 and GF116."""
+    import struct
+    bit = vb.rom.ent.get('I')
+    raw = getattr(vb, 'raw_strap', None)
+    if raw is None or not bit or bit[0] != 1 or bit[1] < 8:
+        return ()
+    off = vb.rom.A(bit[2])
+    if off + 8 > len(vb.b):
+        return ()
+    scripts, conditions = struct.unpack_from('<H4xH', vb.b, off)
+    if not scripts or not conditions or vb.rom.A(scripts) + 2 > len(vb.b):
+        return ()
+    end = vb.rom.A(vb.rom.r16(vb.rom.A(scripts)))
+    if not 58 <= end < len(vb.b):
+        return ()
+    code = vb.b[end-58:end]
+    if code[0] != 0x75 or code[-2:] != bytes((0x72, 0x71)):
+        return ()
+    cond = vb.rom.A(conditions) + 12 * code[1]
+    if cond + 12 > len(vb.b):
+        return ()
+    reg, mask, value = struct.unpack_from('<III', vb.b, cond)
+    if (reg, mask, value) != (0x101000, 0x3c, raw << 2):
+        return ()
+    values = []
+    for pos in range(2, 56, 9):
+        op, reg, data = struct.unpack_from('<BII', code, pos)
+        if op != 0x7a or reg != 0x10f324:
+            return ()
+        values.append(data)
+    return values if values == [0x3cb, 0x6cb, 0x1cb, 0x3ca, 0x6ca, 0x1ca] else ()
+
+
 def mem_flags(vb):
     """флаг источника такта памяти по уровням из таблицы уровней VBIOS (биты 14–15 частоты, как у узлов ядра):
     1 — PLL, 2 — делитель, 0 — не задано. Возвращает {МГц: флаг}."""
@@ -283,6 +325,9 @@ def generate(vb, lim, st, cur_mhz, on_pll, tgt_mhz, tgt_pll=True, display=True):
         g.wait(dllwait(tgt_mhz))
     else:
         g.wait(5000)
+    if tgt_mhz == 324 and tgt_pll and not L['dlloff']:
+        for data in mr3_324(vb):
+            w(0x10f324, data, True)
     v = cur(0x10f830)
     w(0x10f830, v | 0x01000000, True); w(0x10f830, v, True)
     g.op(0x20, 0, 0); g.op(0x34, 0xb)
@@ -445,7 +490,7 @@ def same_tok(x, y):
 
 def cmd_check(label, rom, raw, scripts, states, detail):
     mg = load('memgen2'); cp = load('core-predict')
-    vb0 = mg.Vbios(rom, 0); vb = mg.Vbios(rom, mg.ramcfg_index(vb0.rom, int(raw, 0)))
+    vb = load_ddr3_rom(mg, rom, raw)
     lim = cp.Rom(rom).pll(0x132000); flags = mem_flags(vb)
     J = json.load(open(scripts)); S = json.load(open(states))
     print(f'## {label}: уровни памяти VBIOS (МГц: источник по флагу) ' + ', '.join(f'{m}: {"PLL" if want_pll(flags, m) else "делитель"}' for m in sorted(flags) if m) + f'; скриптов в записи {len(J)}')
@@ -488,12 +533,13 @@ def cmd_hostcheck(label, rom, raw, scripts, states, memhost):
     пуска скрипта (после записей «до») и перед окном следующего скрипта (после записей «после»). Так сверка не зависит
     от того, насколько заранее хост сделал запись."""
     mg = load('memgen2'); cp = load('core-predict')
-    vb0 = mg.Vbios(rom, 0); vb = mg.Vbios(rom, mg.ramcfg_index(vb0.rom, int(raw, 0)))
+    vb = load_ddr3_rom(mg, rom, raw)
     lim = cp.Rom(rom).pll(0x132000); flags = mem_flags(vb)
     J = json.load(open(scripts)); S = json.load(open(states)); H = {h['i']: h for h in json.load(open(memhost))}
     SP = json.load(open(states.replace('.json', '-pre.json')))
     LOWP = (0x10f2fc, 0x100b4c, 0x10f254, 0x10f150)          # снятие настроек малого потребления (NVIDIA включает их после спусков)
     ok = bad = 0; seen = set(); lowp = {}; unknown = set()
+    written_then_changed = 0
     print(f'## {label}: записи хоста вокруг скриптов')
     for i, s in enumerate(J):
         if i not in H: continue
@@ -513,6 +559,12 @@ def cmd_hostcheck(label, rom, raw, scripts, states, memhost):
             for a in [a for a in g if a not in ref]: unknown.add(a); del g[a]
             # 0x132000: сравниваются только управляющие биты 0–1 (остальное — признаки состояния)
             if 0x132000 in g: g[0x132000] &= 3; r[0x132000] &= 3
+            # A later snapshot can include early preparation for the next switch.
+            # Report direct post writes separately without discarding differences.
+            if name == 'после' and g != r and J[i + 1]['t'] - H[i]['texec'] > 0.050:
+                writes = dict(H[i]['post'])
+                if all(writes.get(a) == v for a, v in g.items() if r[a] != v):
+                    written_then_changed += 1
             same = g == r; ok += same; bad += not same
             key = (name, tuple(sorted(g.items())), tuple(sorted(r.items())))
             if not same and key not in seen:
@@ -522,6 +574,8 @@ def cmd_hostcheck(label, rom, raw, scripts, states, memhost):
                     if g[a] != r[a]: print(f'     {a:06x}: в записи NVIDIA стоит {r[a]:08x}, генератор ставит {g[a]:08x}')
         for a, v in H[i]['pre']:
             if a in LOWP: lowp[a] = v
+    if written_then_changed:
+        print(f'  Из различий позднего снимка подтверждены прямые записи сразу после скрипта: {written_then_changed}')
     print(f'  ИТОГ {label}: наборов записей хоста (до и после скрипта) {ok + bad}, совпало {ok}'
           + (f'; состояние неизвестно: {" ".join("%06x" % a for a in sorted(unknown))}' if unknown else ''))
     if lowp:
@@ -535,7 +589,7 @@ def cmd_cases(label, rom, raw, scripts, states, memhost, out):
     в записи; dv — после включения по init-скриптам VBIOS; sa — после скрипта; as — принятое за текущее там, где неизвестно),
     записанные слова NVIDIA, слова питоновского генератора и его записи хоста. Все числа — шестнадцатеричные."""
     mg = load('memgen2'); cp = load('core-predict')
-    vb0 = mg.Vbios(rom, 0); vb = mg.Vbios(rom, mg.ramcfg_index(vb0.rom, int(raw, 0)))
+    vb = load_ddr3_rom(mg, rom, raw)
     lim = cp.Rom(rom).pll(0x132000); flags = mem_flags(vb)
     J = json.load(open(scripts)); S = json.load(open(states)); SP = json.load(open(states.replace('.json', '-pre.json')))
     H = {h['i'] for h in json.load(open(memhost))} if memhost != '-' else set()
@@ -566,6 +620,8 @@ def cmd_cases(label, rom, raw, scripts, states, memhost, out):
             cut = lambda d: {a: v for a, v in d.items() if a in keep}
             f.write(f'case {label.replace(" ", "_")}#{i}\n')
             f.write(f'p {tgt:x} {int(on_pll)} {int(tgt_pll)} {int(display)} {int(first)} {int(i in H)} {cur:x} {int(uses_618(vb))}\n')
+            if mr3_324(vb):
+                f.write('mr3_324 1\n')
             f.write('pll ' + ' '.join(f'{lim[k]:x}' for k in ('refclk', 'min_freq', 'max_freq', 'min_in', 'max_in', 'min_m', 'max_m', 'min_n', 'max_n', 'min_p', 'max_p')) + '\n')
             for nm, lv in (('c', C), ('t', L), ('l', low)):
                 for k in 'TRM': f.write(f'{k}{nm} {len(lv[k]):x} {hx(lv[k])}\n')
@@ -588,7 +644,7 @@ def main():
     elif a[0] == 'cases': cmd_cases(*a[1:8])
     elif a[0] == 'emit':
         mg = load('memgen2'); cp = load('core-predict')
-        vb0 = mg.Vbios(a[1], 0); vb = mg.Vbios(a[1], mg.ramcfg_index(vb0.rom, int(a[2], 0)))
+        vb = load_ddr3_rom(mg, a[1], a[2])
         st = {int(k, 16): v for k, v in json.load(open(a[6])).items()}
         toks, miss, khz = generate(vb, cp.Rom(a[1]).pll(0x132000), st, int(a[3]), a[4] == 'pll', int(a[5]), want_pll(mem_flags(vb), int(a[5])), '--display' in sys.argv)
         print(' '.join(f'0x{x:08x},' for x in to_words(toks)))

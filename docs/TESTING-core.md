@@ -34,7 +34,7 @@ image. Reboot into that kernel. If Secure Boot rejects the module, follow your d
 
 ```bash
 cat /sys/module/nouveau/parameters/lab_gov
-sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF119 DDR3|LAB gen:|LAB g5:|LAB hub/mem:' | tail -30
+sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF116 DDR3|LAB GF119 DDR3|LAB gen:|LAB g5:|LAB hub/mem:' | tail -30
 ```
 
 `LAB build` identifies the loaded tester build. A governor setting of `2` enables automatic core clock changes
@@ -44,10 +44,12 @@ Recognition alone tells you only that scripts can be built.
 **Choose the test for your board.** The same installer includes both generators.
 
 - **The driver recognises your DDR3 or GDDR5 configuration.** To run generated memory switches,
+  GF116 DDR3 owners can use the [three-partition test](TESTING-memory-ddr3.md#first-gf116-ddr3-run).
   GF119 owners can use the [single-controller DDR3 instructions](TESTING-memory-ddr3.md#first-gf119-run). For other boards,
   follow the [DDR3 instructions](TESTING-memory-ddr3.md) or [GDDR5 instructions](TESTING-memory-gddr5.md).
   The explicit execution mode works from the card's VBIOS and registers, including on boards without a recording.
-  Leave the governor in automatic mode, run your usual applications and then let the card return to idle.
+  For everyday tests leave the governor in automatic mode, run your usual applications and let the card return to idle.
+  The GF116 helper starts in manual mode and enables the governor after the manual checks pass.
 - **Unknown memory configuration or a failed transition.** Send the boot log and the transition messages. A fast hub with slow memory has stalled our GTX 560 Ti. If the journal reports
   `LAB hub/mem: ... outside the designed range`, end the workload and collect the log. On a board with a known
   failed transition, include its issue number in your report.

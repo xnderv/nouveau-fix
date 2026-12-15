@@ -977,12 +977,16 @@
  	return sclk * N / M / P;
  }
  
-@@ -180,6 +225,35 @@
+@@ -180,6 +225,39 @@
  	case nv_clk_src_mdiv:
  		return read_div(clk, 0, 0x137300, 0x137310);
  	case nv_clk_src_mem:
-+		if (device->chipset == 0xd9 && device->fb && device->fb->ram &&
-+		    device->fb->ram->type == NVKM_RAM_TYPE_DDR3) {
++		/* Source 0 uses both PLLs on three-partition GF116 DDR3.
++		 * Keep the original read path for single-PLL source 2. */
++		if (device->fb && device->fb->ram && device->fb->ram->type == NVKM_RAM_TYPE_DDR3 &&
++		    (device->chipset == 0xd9 ||
++		     (device->chipset == 0xcf && nvkm_rd32(device, 0x022438) == 3 &&
++		      !(nvkm_rd32(device, 0x022554) & 7) && (nvkm_rd32(device, 0x137360) & 3) != 2))) {
 +			u32 ref, r, c, den, source = nvkm_rd32(device, 0x137360) & 3;
 +
 +			if (source == 2)
@@ -1013,7 +1017,7 @@
  		if (nvkm_rd32(device, 0x1373f0) & 0x00000002)
  			return nvkm_clk_read(&clk->base, nv_clk_src_mpll);
  		return nvkm_clk_read(&clk->base, nv_clk_src_mdiv);
-@@ -200,6 +274,14 @@
+@@ -200,6 +278,14 @@
  		return read_clk(clk, 0x0c);
  	case nv_clk_src_vdec:
  		return read_clk(clk, 0x0e);
@@ -1028,7 +1032,7 @@
  	default:
  		nvkm_error(subdev, "invalid clock source %d\n", src);
  		return -EINVAL;
-@@ -246,6 +328,24 @@
+@@ -246,6 +332,24 @@
  	return sclk;
  }
  
@@ -1053,7 +1057,7 @@
  static u32
  calc_pll(struct gf100_clk *clk, int idx, u32 freq, u32 *coef)
  {
-@@ -259,6 +359,13 @@
+@@ -259,6 +363,13 @@
  		return 0;
  
  	limits.refclk = read_div(clk, idx, 0x137120, 0x137140);
@@ -1067,7 +1071,7 @@
  	if (!limits.refclk)
  		return 0;
  
-@@ -270,6 +377,693 @@
+@@ -270,6 +381,693 @@
  	return ret;
  }
  
@@ -1761,7 +1765,7 @@
  static int
  calc_clk(struct gf100_clk *clk, struct nvkm_cstate *cstate, int idx, int dom)
  {
-@@ -282,6 +1076,94 @@
+@@ -282,6 +1080,94 @@
  	if (!freq)
  		return 0;
  
@@ -1856,7 +1860,7 @@
  	/* first possible path, using only dividers */
  	clk0 = calc_src(clk, idx, freq, &src0, &div0);
  	clk0 = calc_div(clk, idx, clk0, freq, &div1D);
-@@ -291,7 +1173,9 @@
+@@ -291,7 +1177,9 @@
  		if (idx <= 7)
  			clk1 = calc_pll(clk, idx, freq, &info->coef);
  		else
@@ -1867,7 +1871,7 @@
  		clk1 = calc_div(clk, idx, clk1, freq, &div1P);
  	}
  
-@@ -318,6 +1202,11 @@
+@@ -318,6 +1206,11 @@
  		info->freq = clk1;
  	}
  
@@ -1879,7 +1883,7 @@
  	return 0;
  }
  
-@@ -327,6 +1216,8 @@
+@@ -327,6 +1220,8 @@
  	struct gf100_clk *clk = gf100_clk(base);
  	int ret;
  
@@ -1888,7 +1892,7 @@
  	if ((ret = calc_clk(clk, cstate, 0x00, nv_clk_src_gpc)) ||
  	    (ret = calc_clk(clk, cstate, 0x01, nv_clk_src_rop)) ||
  	    (ret = calc_clk(clk, cstate, 0x02, nv_clk_src_hubk07)) ||
-@@ -346,20 +1237,907 @@
+@@ -346,20 +1241,907 @@
  	struct gf100_clk_info *info = &clk->eng[idx];
  	struct nvkm_device *device = clk->base.subdev.device;
  	if (idx < 7 && !info->ssel) {
@@ -2799,7 +2803,7 @@
  }
  
  static void
-@@ -368,20 +2146,58 @@
+@@ -368,20 +2150,58 @@
  	struct gf100_clk_info *info = &clk->eng[idx];
  	struct nvkm_device *device = clk->base.subdev.device;
  	const u32 addr = 0x137000 + (idx * 0x20);
@@ -2861,7 +2865,7 @@
  
  			/* Enable sync mode */
  			nvkm_mask(device, addr + 0x00, 0x00000004, 0x00000004);
-@@ -390,17 +2206,106 @@
+@@ -390,17 +2210,106 @@
  }
  
  static void
@@ -2970,7 +2974,7 @@
  	}
  }
  
-@@ -409,7 +2314,17 @@
+@@ -409,7 +2318,17 @@
  {
  	struct gf100_clk_info *info = &clk->eng[idx];
  	struct nvkm_device *device = clk->base.subdev.device;
@@ -2988,7 +2992,7 @@
  }
  
  static int
-@@ -426,23 +2341,745 @@
+@@ -426,23 +2345,745 @@
  		{ gf100_clk_prog_4 }, /* final divider */
  	};
  	int i, j;
@@ -3736,7 +3740,7 @@
  }
  
  static const struct nvkm_clk_func
-@@ -461,6 +3098,7 @@
+@@ -461,6 +3102,7 @@
  		{ nv_clk_src_rop    , 0x04 },
  		{ nv_clk_src_mem    , 0x05, 0, "memory", 1000 },
  		{ nv_clk_src_vdec   , 0x06 },
@@ -3744,7 +3748,7 @@
  		{ nv_clk_src_pmu    , 0x0a },
  		{ nv_clk_src_hubk07 , 0x0b },
  		{ nv_clk_src_max }
-@@ -477,5 +3115,5 @@
+@@ -477,5 +3119,5 @@
  		return -ENOMEM;
  	*pclk = &clk->base;
  

@@ -1,6 +1,6 @@
 --- a/nvkm/subdev/fb/ramgf100.c
 +++ b/nvkm/subdev/fb/ramgf100.c
-@@ -25,13 +25,28 @@
+@@ -25,13 +25,29 @@
  #include "ram.h"
  #include "ramfuc.h"
  
@@ -17,6 +17,7 @@
  #include <core/option.h>
  #include <subdev/bios.h>
  #include <subdev/bios/pll.h>
++#include <subdev/bios/bit.h>
 +#include <core/pci.h>
 +#include <linux/pci.h>
  #include <subdev/bios/rammap.h>
@@ -29,7 +30,7 @@
  
  struct gf100_ramfuc {
  	struct ramfuc base;
-@@ -96,8 +111,14 @@
+@@ -96,8 +112,14 @@
  	struct ramfuc_reg r_0x13d8f4;
  };
  
@@ -44,7 +45,7 @@
  	struct gf100_ramfuc fuc;
  	struct nvbios_pll refpll;
  	struct nvbios_pll mempll;
-@@ -123,6 +144,9046 @@
+@@ -123,6 +145,9200 @@
  	}
  }
  
@@ -3206,11 +3207,8 @@
 + * recordings, and every "write only if it changes" decision from the registers as they are at that moment. No software
 + * copy of the memory state is kept, so a module reload, a suspend/resume or a state left by another driver cannot put
 + * it out of step with the card (the recorded plans below could: a tester's Quadro 600 hung that way).
-+ * Checked offline: this C text reproduces 35 of the 37 distinct recorded scripts of five GF108 DDR3 boards word for
-+ * word, and the host writes around them (lab/memgen-ddr3-ctest.sh). First run on hardware: after 26.11.
-+ * Where it applies is decided from the hardware and the VBIOS, never from a chip list: DDR3; one memory partition with
-+ * two controllers (0x022438 = 1, 0x02243c = 2); VBIOS tables rammap/ramcfg/timing 1.0 and level table 4.0; memory PLL
-+ * at 0x132000 with a 405 MHz reference. Anything else keeps the recorded scripts of its board, or no memory reclocking.
++ * Profiles: GF108 single partition, single-controller GF119 and fully enabled three-partition GF116.
++ * See docs/TESTING-memory-ddr3.md for supported tables, evidence and limitations.
 + * lab_mem_gen: 2 (default in this first round, until a built script has run on somebody's card): at every memory
 + * transition build the script and print it, but leave the switch itself to the recorded scripts of the board, exactly
 + * as before 26.11 (no recorded scripts: memory untouched); 1: build and run it; 0: recorded scripts only (not after a
@@ -3223,7 +3221,7 @@
 + * that board took, tested live there); 1: one direct step, built by the same rules but with no recording behind it. */
 +static uint lab_mem_gen = 2;
 +module_param(lab_mem_gen, uint, 0644);
-+MODULE_PARM_DESC(lab_mem_gen, "LAB: DDR3 memory scripts built from the VBIOS and the register state, where supported (GF108 DDR3 or single-controller GF119 DDR3): 2 build and print them, the switch itself stays with the recorded scripts of the board as before (default in this first round), 1 build and run them, 0 recorded scripts only");
++MODULE_PARM_DESC(lab_mem_gen, "LAB: DDR3 memory scripts built from the VBIOS and the register state, where supported (GF108, GF119 or three-partition GF116 DDR3): 2 build and print them, the switch itself stays with the recorded scripts of the board as before (default in this first round), 1 build and run them, 0 recorded scripts only");
 +static int lab_mem_gen_dump = 8;
 +module_param(lab_mem_gen_dump, int, 0644);
 +MODULE_PARM_DESC(lab_mem_gen_dump, "LAB: print this many more distinct built memory scripts in full (counts down, default 8)");
@@ -3255,6 +3253,9 @@
 +	struct lab_g3_level cur, tgt, low;	/* level now, target level, first rammap entry (lowest frequencies) */
 +	struct lab_g3_pll pll, refpll;
 +	bool gf119;
++	bool multi;		/* GF116 DDR3, three active partitions, fixed reference PLL */
++	int partitions;
++	bool mr3_324;		/* conditional VBIOS sequence, independent of partition count */
 +	u32 refcoef, cur_khz;
 +	u32 tgt_mhz;				/* target frequency from the VBIOS level table */
 +	bool on_pll, tgt_pll;			/* memory clock source now and after: PLL or divider */
@@ -3272,6 +3273,10 @@
 +	u32 sreg[LAB_G3_SHADOW_MAX], sval[LAB_G3_SHADOW_MAX];	/* register state: values read plus the writes queued so far */
 +	int ns, pending, run;
 +};
++
++/* Observed on 324 MHz PLL entries on GF108 and GF116. Never emit
++ * arbitrary firmware register writes. The VBIOS guard is checked below. */
++static const u16 lab_g3_mr3[] = { 0x3cb, 0x6cb, 0x1cb, 0x3ca, 0x6ca, 0x1ca };
 +
 +static const u8 lab_g3_cl[]  = { 5, 2, 6, 4, 7, 6, 8, 8, 9, 10, 10, 12, 11, 14, 12, 1, 13, 3, 14, 5 };
 +static const u8 lab_g3_wr[]  = { 5, 1, 6, 2, 7, 3, 8, 4, 10, 5, 12, 6, 14, 7, 15, 7, 16, 0 };
@@ -3380,7 +3385,11 @@
 +lab_g3_flush(struct lab_g3 *g)
 +{
 +	if (g->pending) {
-+		lab_g3_emit(g, 0x13d834, 0x00000000);
++		u32 strobe = 0x13d834;
++
++		if (g->multi)
++			strobe += (g->partitions - 1) * 0x40;
++		lab_g3_emit(g, strobe, 0);
 +		lab_g3_op(g, 0x3a, 1, g->pending, 0);
 +		g->pending = 0;
 +	}
@@ -3528,9 +3537,11 @@
 +static void
 +lab_g3_program_plls(struct lab_g3 *g)
 +{
++	if (g->multi)
++		lab_g3_w(g, 0x10fe20, lab_g3_cur(g, 0x10fe20) & ~5, true);
 +	lab_g3_w(g, 0x137320, 0x103, true);
-+	lab_g3_w(g, 0x137330, 0x81200606, true);
-+	if (g->gf119) {
++	lab_g3_w(g, 0x137330, g->multi ? 0x81200600 : 0x81200606, true);
++	if (g->gf119 || g->multi) {
 +		lab_g3_w(g, 0x10fe24, g->refcoef, false);
 +		lab_g3_w(g, 0x10fe20, lab_g3_cur(g, 0x10fe20) | 1, true);
 +		lab_g3_op(g, 0x00, 1, 0x20000, 0);
@@ -3552,6 +3563,18 @@
 +			lab_g3_fail(g, "no dual PLL setting within the VBIOS limits");
 +		return !g->err;
 +	}
++	if (g->multi) {
++		u32 ref;
++
++		/* The VBIOS specifies the fixed input of the memory PLL.
++		 * Generate REFPLL even on the first switch after POST. */
++		if (!g->tgt_pll || g->partitions != 3 ||
++		    !lab_g3_mem_pll(&g->refpll, g->pll.refclk, &ref, &g->refcoef) ||
++		    ref != g->pll.refclk) {
++			lab_g3_fail(g, "unsupported GF116 DDR3 reference clock or topology");
++			return false;
++		}
++	}
 +	if (!g->tgt_mhz) {
 +		lab_g3_fail(g, "target frequency is zero");
 +		return false;
@@ -3560,6 +3583,16 @@
 +		if (!lab_g3_mem_pll(&g->pll, g->tgt_mhz * 1000, &g->got_khz, &g->coef)) {
 +			lab_g3_fail(g, "no memory PLL coefficients within the VBIOS limits");
 +			return false;
++		}
++		if (g->multi) {
++			u32 want = g->tgt_mhz * 1000;
++			u32 delta = want > g->got_khz ? want - g->got_khz : g->got_khz - want;
++
++			/* Use the same tolerance as lab_gen_snap. */
++			if (delta > want * 15 / 1000) {
++				lab_g3_fail(g, "no close GF116 memory PLL setting");
++				return false;
++			}
 +		}
 +		g->div = 0;
 +	} else {
@@ -3605,8 +3638,9 @@
 +	lab_g3_host(g, l, n, 0x10f430, (lab_g3_cur(g, 0x10f430) & ~0x00000001) | ((w >> 19) & 1));
 +	lab_g3_host(g, l, n, 0x10f400, (lab_g3_cur(g, 0x10f400) & ~0x0000001f) | (g->gf119 ? 0 : 0x00001700) | ((w >> 20) & 0x1f));
 +	lab_g3_host(g, l, n, 0x10f410, (lab_g3_cur(g, 0x10f410) & ~0x00000200) | ((w >> 25) & 1) << 9);
-+	if (g->gf119) {
-+		lab_g3_host(g, l, n, 0x10f440, (lab_g3_cur(g, 0x10f440) & ~0x00ff0000) | (u32)M[9] << 16);
++	if (g->gf119 || g->multi) {
++		if (g->gf119)
++			lab_g3_host(g, l, n, 0x10f440, (lab_g3_cur(g, 0x10f440) & ~0x00ff0000) | (u32)M[9] << 16);
 +		lab_g3_host(g, l, n, 0x10f444, (lab_g3_cur(g, 0x10f444) & ~0xffa0) | (u32)M[10] << 8 |
 +			    ((w >> 26) & 1) << 5 | ((w >> 27) & 1) << 7);
 +		return;
@@ -3626,13 +3660,22 @@
 +	if (!g->gf119 || (lab_g3_cur(g, 0x10f050) & 0x1000))
 +		lab_g3_host(g, g->pre, &g->npre, 0x10f050, (lab_g3_cur(g, 0x10f050) & ~0x00001400) | 0x00000400);
 +	lab_g3_range(g, g->pre, &g->npre, g->low.M);
-+	if (g->gf119 && (lab_g3_cur(g, 0x137360) & 3) == 3)
++	if ((g->gf119 || g->multi) && (lab_g3_cur(g, 0x137360) & 3) == 3)
 +		lab_g3_host(g, g->pre, &g->npre, 0x137360, lab_g3_cur(g, 0x137360) & ~2);
 +	if (g->tgt_pll && !g->on_pll && (lab_g3_cur(g, 0x132000) & 0x00000002)) {
 +		u32 v = lab_g3_cur(g, 0x132000);
 +
 +		lab_g3_host(g, g->pre, &g->npre, 0x132000, v);
 +		lab_g3_host(g, g->pre, &g->npre, 0x132000, v & ~0x00000002);
++	}
++	/* A cold REFPLL may still have the power-down bit set. Follow
++	 * ramgf100's power-up pair only in that case. The captured warm
++	 * starts already have REFPLL running and need no extra writes. */
++	if (g->multi && !g->on_pll && (lab_g3_cur(g, 0x10fe20) & 2)) {
++		u32 v = lab_g3_cur(g, 0x10fe20);
++
++		lab_g3_host(g, g->pre, &g->npre, 0x10fe20, v);
++		lab_g3_host(g, g->pre, &g->npre, 0x10fe20, v & ~2u);
 +	}
 +	for (i = 0; i < g->npre; i++)
 +		lab_g3_set(g, g->pre[2 * i], g->pre[2 * i + 1]);
@@ -3651,7 +3694,7 @@
 +	g->npost = 0;
 +	if (g->tgt.R[2] & 0x10) {
 +		lab_g3_host(g, g->post, &g->npost, 0x132018, g->gf119 ? lab_g3_cur(g, 0x132018) : lab_g3_f018(g));
-+		if (g->gf119)
++		if (g->gf119 || g->multi)
 +			lab_g3_host(g, g->post, &g->npost, 0x10f824, lab_g3_cur(g, 0x10f824));
 +		lab_g3_host(g, g->post, &g->npost, 0x10f824, lab_g3_cur(g, 0x10f824) | 0x00000180);
 +		lab_g3_host(g, g->post, &g->npost, 0x10f808, lab_g3_cur(g, 0x10f808) & ~0x40000000);
@@ -3682,6 +3725,10 @@
 +	const u32 f018 = lab_g3_f018(g), rng824 = hi <= 450 ? 0x00006000 : 0;
 +	const u32 odt = (T[0x0e] & 1) << 2 | (T[0x0e] & 2) << 5 | (T[0x0e] & 4) << 7;
 +	const u32 t290 = (u32)T[9] << 24 | T[7] << 17 | T[5] << 8 | T[3];
++	const bool dual = g->gf119 || g->multi;
++	const int lines = g->multi ? g->partitions : (g->gf119 ? 1 : LAB_G3_FBPA);
++	const u32 request = (1u << lines) - 1;
++	const u32 pad_mask = ((1u << (2 * lines)) - 1) & 0x55555555u;
 +	const u32 line = mhz <= 750 ? 0x22222222 : 0x00000000;
 +	u32 cl, mr0, cwl, v, m1, rfc, built0, old0, div = 0, dllwait, mirror;
 +	int i, k;
@@ -3713,7 +3760,7 @@
 +	if (on_pll)
 +		lab_g3_w(g, 0x137300, 0x00000103, true);
 +	if (on_pll || tgt_pll) {
-+		lab_g3_w(g, 0x137370, g->gf119 ? 1 : 3, true);
++		lab_g3_w(g, 0x137370, request, true);
 +		lab_g3_w(g, 0x137380, 0x00000001, true);
 +	}
 +	if (!b4)
@@ -3776,7 +3823,7 @@
 +	lab_g3_w(g, 0x10f090, 0x00000060, true);
 +	lab_g3_w(g, 0x10f090, 0xc000007e, true);
 +	if (on_pll) {				/* leave the PLL for the divider: for good, or while the PLL is retuned */
-+		lab_g3_w(g, 0x137360, g->gf119 ? 1 : 3, true);
++		lab_g3_w(g, 0x137360, dual ? 1 : 3, true);
 +		lab_g3_w(g, 0x10f830, lab_g3_cur(g, 0x10f830) | 0x00000006, false);
 +		lab_g3_w(g, 0x137370, 0x00000000, true);
 +		lab_g3_w(g, 0x137380, 0x00000000, true);
@@ -3810,7 +3857,7 @@
 +		lab_g3_w(g, 0x10f910, lab_g3_cur(g, 0x10f910) | 0x00002000, false);
 +		lab_g3_w(g, 0x10f914, lab_g3_cur(g, 0x10f914) | 0x00002000, false);
 +		lab_g3_w(g, 0x10f658, 0x00000000, false);
-+		for (i = 0; i < (g->gf119 ? 1 : LAB_G3_FBPA); i++) {	/* line registers: bit 1 of every nibble = frequency not above 750 MHz */
++		for (i = 0; i < lines; i++) {	/* line registers: bit 1 of every nibble = frequency not above 750 MHz */
 +			static const u16 off[] = { 0x620, 0x628, 0x630 };
 +
 +			for (k = 0; k < 3; k++) {
@@ -3825,9 +3872,9 @@
 +	if (g->gf119)
 +		lab_g3_w(g, 0x10f830, lab_g3_cur(g, 0x10f830) & ~6, false);
 +	if (tgt_pll) {
-+		lab_g3_w(g, 0x137370, g->gf119 ? 1 : 3, true);
++		lab_g3_w(g, 0x137370, request, true);
 +		lab_g3_w(g, 0x137380, 0x00000001, true);
-+		lab_g3_w(g, 0x137360, g->gf119 ? 0 : 2, true);
++		lab_g3_w(g, 0x137360, dual ? 0 : 2, true);
 +	}
 +	lab_g3_w(g, 0x10f090, 0x4000007f, true);
 +	lab_g3_w(g, 0x10f210, 0x80000000, true);
@@ -3870,15 +3917,15 @@
 +	lab_g3_w(g, 0x10f808, lab_g3_f808(L) | (g->gf119 && b4 ? 0x20 : 0) | (lab_g3_cur(g, 0x10f808) & 0x40000000), false);
 +	if (b4)
 +		lab_g3_w(g, 0x1373ec, lab_g3_cur(g, 0x1373ec) & ~0x00020000, false);
-+	lab_g3_w(g, 0x1373f8, (lab_g3_cur(g, 0x1373f8) & ~(g->gf119 ? 1u : 5u)) | ((r2 & 1) ? (g->gf119 ? 1 : 5) : 0), false);
-+	lab_g3_w(g, 0x10f870, (R[0x0d] & 0x0f) * 0x11111111, true);
++	lab_g3_w(g, 0x1373f8, (lab_g3_cur(g, 0x1373f8) & ~pad_mask) | ((r2 & 1) ? pad_mask : 0), false);
++	lab_g3_w(g, 0x10f870, (R[0x0d] & 0x0f) * 0x11111111u, true);
 +	/* 26.11: 0x10f618 only where the VBIOS uses it. On boards whose value for it (low nibble of ramcfg byte 3) is zero
 +	 * at every memory level NVIDIA never reads or writes the register (GT 630M, Quadro 600 recordings); it reads it
 +	 * before every script and writes it on change only on the board where the value differs between levels (ASUS
 +	 * GT 630). Under nouveau the register is not zero on a GT 630M, so the unconditional "write if changed" added a
 +	 * write NVIDIA does not make (found by that board's tester in the first build-and-print run). */
 +	if (g->f618)
-+		lab_g3_w(g, 0x10f618, (R[3] & 0x0f) * 0x11111111, false);
++		lab_g3_w(g, 0x10f618, (R[3] & 0x0f) * 0x11111111u, false);
 +	m1 = lab_g3_cur(g, 0x10f304);
 +	if ((m1 & 0x244) != odt) {
 +		lab_g3_w(g, 0x10f304, (m1 & ~0x00000244) | odt, true);
@@ -3891,7 +3938,17 @@
 +	 * Bits 16 and 19 (0x00090000): meaning unknown, set in every NVIDIA write of this register. */
 +	mirror = (r2 & 1) << 27 | (u32)(T[0x18] & 0x07) << 6;
 +	if (!dlloff || (lab_g3_cur(g, 0x100c00) & 0x080001c0) != mirror)
-+		lab_g3_w(g, 0x100c00, (lab_g3_cur(g, 0x100c00) & ~0x080001c0) | (g->gf119 ? 0 : 0x00090000) | mirror, false);
++		lab_g3_w(g, 0x100c00, (lab_g3_cur(g, 0x100c00) & ~0x080001c0) | (dual ? 0 : 0x00090000) | mirror, false);
++	if (g->multi) {
++		/* Re-latch the three live pad words on every switch, even if
++		 * their values have not changed. */
++		lab_g3_wait(g, 1000);
++		for (i = 0; i < g->partitions; i++) {
++			u32 addr = 0x100760 + 4 * i;
++
++			lab_g3_w(g, addr, lab_g3_cur(g, addr), true);
++		}
++	}
 +	if (!dlloff) {
 +		lab_g3_w(g, 0x10f300, mr0 | 0x00000100, true);
 +		lab_g3_wait(g, 1000);
@@ -3900,6 +3957,10 @@
 +		lab_g3_wait(g, dllwait);
 +	} else {
 +		lab_g3_wait(g, 5000);		/* DLL off: 5 us instead of the lock wait; origin of the number unknown */
++	}
++	if (g->mr3_324 && mhz == 324 && tgt_pll && !dlloff) {
++		for (i = 0; i < 6; i++)
++			lab_g3_w(g, 0x10f324, lab_g3_mr3[i], true);
 +	}
 +	v = lab_g3_cur(g, 0x10f830);
 +	lab_g3_w(g, 0x10f830, v | 0x01000000, true);
@@ -3994,7 +4055,7 @@
 +		rammap = nvbios_rammapEp(bios, 0, &ver, &hdr, &cnt, &len, &cfg);
 +	else
 +		rammap = nvbios_rammapEm(bios, mhz, &ver, &hdr, &cnt, &len, &cfg);
-+	if (!rammap || ver != 0x10 || hdr < (subdev->device->chipset == 0xd9 ? 0x0b : 0x09) || hdr > sizeof(lv->M))
++	if (!rammap || ver != 0x10 || hdr < (subdev->device->chipset == 0xd9 || subdev->device->chipset == 0xcf ? 0x0b : 0x09) || hdr > sizeof(lv->M))
 +		return -EINVAL;
 +	strap = nvbios_ramcfg_index(subdev);
 +	if (strap >= cnt || len < 0x0e || len > sizeof(lv->R))
@@ -4015,12 +4076,13 @@
 +	return 0;
 +}
 +
-+/* memory frequency now, from the registers, kHz; *pll: the clock comes from the PLL (0x137360: 2 PLL, 3 divider).
++/* GF119 and three-FBP GF116 use the dual PLL readback in clk/gf100.c (source 0).
++ * Other DDR3: 0x137360 = 2 for PLL, 3 for divider.
 + * PLL: reference (3240 MHz over the divider in 0x137330) x N / M / P of 0x132004; divider: 3240 MHz / (code + 2). */
 +static u32
 +lab_gen_cur_khz(struct nvkm_device *device, bool *pll)
 +{
-+	if (device->chipset == 0xd9) {
++	if (device->chipset == 0xd9 || device->chipset == 0xcf) {
 +		int khz;
 +		*pll = !(nvkm_rd32(device, 0x137360) & 3);
 +		khz = nvkm_clk_read(device->clk, nv_clk_src_mem);
@@ -4069,7 +4131,7 @@
 +{
 +	bool pll = (nvkm_rd32(device, 0x137360) & 0x00000003) == 0x00000002;
 +
-+	if (g->gf119)
++	if (g->gf119 || g->multi)
 +		return !(nvkm_rd32(device, 0x137360) & 3) &&
 +			(nvkm_rd32(device, 0x137390) & 0x20002) == 0x20002 &&
 +			nvkm_rd32(device, 0x10fe24) == g->refcoef &&
@@ -4111,6 +4173,49 @@
 +	}
 +}
 +
++/* On both captured layouts the last subroutine before init script 0
++ * consists of CONDITION, six ZM_REGs to MR3, RESUME and DONE. Require
++ * this exact bounded layout and evaluate only its raw strap predicate.
++ * Other ROMs can contain the very same writes behind a false condition.
++ * Do not interpret an arbitrary init script or use a board/strap list. */
++static bool
++lab_gen_mr3_324(struct nvkm_device *device)
++{
++	struct nvkm_bios *bios = device->bios;
++	struct bit_entry bit;
++	u32 scripts, table, first, addr, cond, mask, val;
++	int i;
++
++	if (bit_entry(bios, 'I', &bit) || bit.version != 1 || bit.length < 8 ||
++	    bit.offset + 8u > bios->size)
++		return false;
++	scripts = nvbios_rd16(bios, bit.offset);
++	table = nvbios_rd16(bios, bit.offset + 6);
++	if (!scripts || !table || scripts + 2 > bios->size)
++		return false;
++	first = nvbios_rd16(bios, scripts);
++	if (first < 58 || first >= bios->size)
++		return false;
++	addr = first - 58;
++	if (nvbios_rd08(bios, addr) != 0x75 || nvbios_rd08(bios, first - 2) != 0x72 ||
++	    nvbios_rd08(bios, first - 1) != 0x71)
++		return false;
++	cond = table + 12 * nvbios_rd08(bios, addr + 1);
++	if (cond + 12 > bios->size || nvbios_rd32(bios, cond) != 0x101000)
++		return false;
++	mask = nvbios_rd32(bios, cond + 4);
++	val = nvbios_rd32(bios, cond + 8);
++	if (mask != 0x3c || (val & ~mask) || (nvkm_rd32(device, 0x101000) & mask) != val)
++		return false;
++	for (addr += 2, i = 0; i < 6; i++, addr += 9) {
++		if (nvbios_rd08(bios, addr) != 0x7a ||
++		    nvbios_rd32(bios, addr + 1) != 0x10f324 ||
++		    nvbios_rd32(bios, addr + 5) != lab_g3_mr3[i])
++			return false;
++	}
++	return true;
++}
++
 +/* Does the generator apply to this card? Decided from the hardware and the VBIOS (see the header above). */
 +static bool
 +lab_gen_probe(struct gf100_ram *ram)
@@ -4121,7 +4226,8 @@
 +	u16 mhz[LAB_GEN_LEVELS];
 +	u8 flag[LAB_GEN_LEVELS];
 +	const char *why = NULL;
-+	char list[128];
++	char list[160];
++	bool acquire = false;
 +	int n, i, p = 0;
 +
 +	if (ram->base.type != NVKM_RAM_TYPE_DDR3)
@@ -4134,11 +4240,22 @@
 +		else if (ram->refpll.refclk != 405000 || ram->refpll.reg != 0x132020 ||
 +			 ram->mempll.reg != 0x132000)
 +			why = "unsupported GF119 dual PLL table";
++	} else if (device->chipset == 0xcf) {
++		u32 fbpa = nvkm_rd32(device, 0x02243c);
++
++		/* Only the fully populated three-FBP layout has a DDR3 trace.
++		 * Zero FBPA here means use FBP addressing, not zero lines. */
++		if (nvkm_rd32(device, 0x022438) != 3 || (nvkm_rd32(device, 0x022554) & 7) ||
++		    (fbpa && fbpa != 3) || (nvkm_rd32(device, 0x17e8dc) >> 28) != 2)
++			why = "unsupported GF116 DDR3 topology";
++		else if (ram->refpll.reg != 0x132020 || ram->refpll.refclk != 405000 ||
++			 ram->mempll.reg != 0x132000 || !ram->mempll.refclk)
++			why = "unsupported GF116 reference or memory PLL";
 +	} else if (nvkm_rd32(device, 0x022438) != 1 || nvkm_rd32(device, 0x02243c) != LAB_G3_FBPA)
 +		why = "the memory is not one partition with two controllers";
 +	if (!why && n <= 0)
 +		why = "no VBIOS level table 4.0 with a memory entry";
-+	else if (!why && device->chipset != 0xd9 && (ram->mempll.reg != 0x132000 || ram->mempll.refclk != 405000))
++	else if (!why && device->chipset != 0xd9 && device->chipset != 0xcf && (ram->mempll.reg != 0x132000 || ram->mempll.refclk != 405000))
 +		why = "the VBIOS memory PLL is not 0x132000 with a 405 MHz reference";
 +	else if (!why && lab_gen_level(subdev, 0, true, &lv))
 +		why = "the VBIOS memory tables (rammap, ramcfg, timing) are not version 1.0 of the known size";
@@ -4148,9 +4265,16 @@
 +			continue;
 +		if (lab_gen_level(subdev, mhz[i], false, &lv))
 +			why = "a memory level has no VBIOS memory tables";
++		else if (device->chipset == 0xcf &&
++			 (flag[i] > 1 || !lab_gen_want_pll(flag[i], mhz[i])))
++			why = "GF116 DDR3 needs PLL memory levels";
 +		else if (lv.R[3] & 0x0f)
 +			lab_gen_f618 = true;
++		if (mhz[i] == 324)
++			acquire = true;
 +	}
++	if (!why && device->chipset == 0xcf && !acquire)
++		why = "no 324 MHz PLL acquisition level";
 +	if (why) {
 +		nvkm_info(subdev, "LAB gen: the DDR3 script generator does not apply to this card: %s\n", why);
 +		return false;
@@ -4159,6 +4283,9 @@
 +	for (i = 0; i < n; i++)
 +		p += scnprintf(list + p, sizeof(list) - p, "%s%u (%s)", i ? ", " : "", mhz[i],
 +			       lab_gen_want_pll(flag[i], mhz[i]) ? "PLL" : "divider");
++	if (device->chipset == 0xcf)
++		nvkm_info(subdev, "LAB GF116 DDR3: 3 partitions, REFPLL %u -> %u kHz, strobe 13d8b4\n",
++			  ram->refpll.refclk, ram->mempll.refclk);
 +	if (device->chipset == 0xd9)
 +		nvkm_info(subdev, "LAB GF119 DDR3: one controller, dual PLL, native MEMX display sequence\n");
 +	nvkm_info(subdev, "LAB gen: DDR3 memory scripts can be built from the VBIOS and the register state here; memory levels, MHz: %s; register 0x10f618 is %s by this VBIOS. lab_mem_gen=%u (2 build and print, switch by the recorded scripts as before; 1 build and run; 0 recorded scripts only)\n",
@@ -4186,6 +4313,9 @@
 +		return -EINVAL;
 +	memset(g, 0, sizeof(*g));
 +	g->gf119 = device->chipset == 0xd9;
++	g->multi = device->chipset == 0xcf;
++	if (g->multi)
++		g->partitions = nvkm_rd32(device, 0x022438);
 +	g->rd = lab_gen_rd;
 +	g->priv = device;
 +	g->run = -1;
@@ -4197,7 +4327,7 @@
 +			f = flag[i];
 +			break;
 +		}
-+	if (g->gf119 && i == n)
++	if ((g->gf119 || g->multi) && i == n)
 +		return -EINVAL;
 +	g->tgt_pll = lab_gen_want_pll(f, g->tgt_mhz);
 +	cur_khz = lab_gen_cur_khz(device, &on_pll);
@@ -4205,6 +4335,21 @@
 +	cur_mhz = lab_gen_snap(mhz, n, cur_khz);
 +	g->on_pll = on_pll;
 +	lab_gen_more = false;
++	if (g->multi) {
++		/* Acquire the PLL at 324 first. A full downshift also visits
++		 * 324. Each stage is verified by lab_gen_done before continuing. */
++		nvkm_info(subdev, "LAB GF116 before: %u kHz, requested %u MHz, selector %08x, locks %08x, ref %08x/%08x, mem %08x/%08x\n",
++			  cur_khz, g->tgt_mhz, nvkm_rd32(device, 0x137360), nvkm_rd32(device, 0x137390),
++			  nvkm_rd32(device, 0x10fe20), nvkm_rd32(device, 0x10fe24),
++			  nvkm_rd32(device, 0x132000), nvkm_rd32(device, 0x132004));
++		if (!cur_khz || !g->tgt_pll || g->partitions != 3 ||
++		    (nvkm_rd32(device, 0x022554) & 7))
++			return -EINVAL;
++		if (!on_pll || (cur_mhz > 324 && g->tgt_mhz < 324)) {
++			lab_gen_more = !dry && g->tgt_mhz != 324;
++			g->tgt_mhz = 324;
++		}
++	}
 +	if (g->gf119 && !on_pll && g->tgt_mhz != 405) {
 +		/* The captures establish the low PLL level before the first raise. */
 +		for (i = 0; i < n; i++)
@@ -4231,7 +4376,7 @@
 +		g->tgt_pll = true;
 +		lab_gen_more = !dry;
 +	}
-+	if (g->gf119) {
++	if (g->gf119 || g->multi) {
 +		const struct nvbios_pll *r = &ram->refpll;
 +		u32 sel = nvkm_rd32(device, 0x137360) & 3;
 +		if (sel == 2 || !cur_khz)
@@ -4240,6 +4385,8 @@
 +			r->refclk, r->vco1.min_freq, r->vco1.max_freq, r->vco1.min_inputfreq, r->vco1.max_inputfreq,
 +			r->vco1.min_m, r->vco1.max_m, r->vco1.min_n, r->vco1.max_n, r->min_p, r->max_p };
 +	}
++	if (!g->gf119 && g->tgt_mhz == 324 && g->tgt_pll)
++		g->mr3_324 = lab_gen_mr3_324(device);
 +	g->pll.refclk = ram->mempll.refclk;
 +	g->pll.min_freq = ram->mempll.vco1.min_freq;
 +	g->pll.max_freq = ram->mempll.vco1.max_freq;
@@ -4268,6 +4415,9 @@
 +		  g->got_khz, there ? " - already there, no script" : "");
 +	if (there)
 +		return 0;
++	if (!g->gf119 && g->tgt_mhz == 324)
++		nvkm_info(subdev, "LAB DDR3 324 MHz: conditional MR3 sequence %s\n",
++			  g->mr3_324 && !(g->tgt.R[2] & 0x40) ? "enabled" : "off");
 +	if (!lab_g3_pre(g) || !lab_g3_script(g)) {
 +		nvkm_error(subdev, "LAB gen: script not built: %s - memory untouched\n", g->err ? g->err : "?");
 +		return -EINVAL;
@@ -4341,6 +4491,11 @@
 +	lab_gen_more = false;
 +	lab_gen_used = true;
 +	khz = lab_gen_cur_khz(device, &pll);
++	if (g->multi)
++		nvkm_info(subdev, "LAB GF116 readback: target %u kHz, actual %u kHz, selector %08x, locks %08x, ref %08x, mem %08x, MR0 %08x, MR3 %08x\n",
++			  g->got_khz, khz, nvkm_rd32(device, 0x137360), nvkm_rd32(device, 0x137390),
++			  nvkm_rd32(device, 0x10fe24), nvkm_rd32(device, 0x132004),
++			  nvkm_rd32(device, 0x10f300), nvkm_rd32(device, 0x10f324));
 +	if (!lab_gen_there(device, g)) {
 +		nvkm_error(subdev, "LAB gen %s: after the script the memory clock is not at the target: %u kHz on the %s (0x137360=%08x 0x132000=%08x 0x132004=%08x 0x137310=%08x; wanted %u kHz on the %s) - host writes after the script skipped\n",
 +			   lab_gen_name, khz, pll ? "PLL" : "divider", nvkm_rd32(device, 0x137360), nvkm_rd32(device, 0x132000),
@@ -9091,7 +9246,7 @@
  int
  gf100_ram_calc(struct nvkm_ram *base, u32 freq)
  {
-@@ -142,6 +9203,28 @@
+@@ -142,6 +9358,28 @@
  	int from, mode;
  	int N1, M1, P;
  	int ret;
@@ -9120,7 +9275,7 @@
  
  	/* lookup memory config data relevant to the target frequency */
  	rammap.data = nvbios_rammapEm(bios, freq / 1000, &ver, &rammap.size,
-@@ -268,7 +9351,10 @@
+@@ -268,7 +9506,10 @@
  	ram_wr32(fuc, 0x100b0c, 0x00080012);
  // 0x00030014 // 0x00000000 // 0x02b5f070
  // 0x00030014 // 0x00010000 // 0x02b5f070
@@ -9132,7 +9287,7 @@
  // 0x00020034 // 0x0000000a
  // 0x00030020 // 0x00000001 // 0x00000000
  
-@@ -322,7 +9408,7 @@
+@@ -322,7 +9563,7 @@
  		ram_wr32(fuc, 0x10f344, 0x00600009);
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700008);
@@ -9141,7 +9296,7 @@
  		ram_wr32(fuc, 0x10f830, 0x00300017);
  		gf100_ram_train(fuc, 0x80021001);
  		gf100_ram_train(fuc, 0x80081001);
-@@ -333,7 +9419,8 @@
+@@ -333,7 +9574,8 @@
  // 0x00030020 // 0x00000000 // 0x00000000
  // 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -9151,7 +9306,7 @@
  	} else {
  		ram_wr32(fuc, 0x10f800, 0x00001800);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
-@@ -376,7 +9463,7 @@
+@@ -376,7 +9618,7 @@
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700000);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
@@ -9160,7 +9315,7 @@
  
  		gf100_ram_train(fuc, 0x800e1008);
  
-@@ -386,7 +9473,8 @@
+@@ -386,7 +9628,8 @@
  	// 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -9170,7 +9325,7 @@
  		ram_nsec(fuc, 100000);
  		ram_wr32(fuc, 0x10f9b0, 0x05313f41);
  		ram_wr32(fuc, 0x10f9b4, 0x00002f50);
-@@ -408,6 +9496,10 @@
+@@ -408,6 +9651,10 @@
  {
  	struct gf100_ram *ram = gf100_ram(base);
  	struct nvkm_device *device = ram->base.fb->subdev.device;
@@ -9181,7 +9336,7 @@
  	ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
  	return 0;
  }
-@@ -416,6 +9508,14 @@
+@@ -416,6 +9663,14 @@
  gf100_ram_tidy(struct nvkm_ram *base)
  {
  	struct gf100_ram *ram = gf100_ram(base);
@@ -9196,7 +9351,7 @@
  	ram_exec(&ram->fuc, false);
  }
  
-@@ -445,6 +9545,7 @@
+@@ -445,6 +9700,7 @@
  		return 0;
  	}
  
@@ -9204,7 +9359,7 @@
  	/* prepare for ddr link training, and load training patterns */
  	for (i = 0; i < 0x30; i++) {
  		nvkm_wr32(device, 0x10f968, 0x00000000 | (i << 8));
-@@ -580,6 +9681,11 @@
+@@ -580,6 +9836,11 @@
  	if (ret)
  		return ret;
  
@@ -9216,7 +9371,7 @@
  	ret = nvbios_pll_parse(bios, 0x0c, &ram->refpll);
  	if (ret) {
  		nvkm_error(subdev, "mclk refpll data not found\n");
-@@ -592,6 +9698,11 @@
+@@ -592,6 +9853,11 @@
  		return ret;
  	}
  

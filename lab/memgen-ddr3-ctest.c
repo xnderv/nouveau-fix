@@ -26,9 +26,10 @@ struct regs { int n; u32 *reg, *val; };
 struct tcase {
 	char name[128];
 	u32 tgt, cur;
+	int fbp;
 	int on_pll, tgt_pll, display, first, hosted, f618;
 	struct lab_g3_pll pll, refpll;
-	bool gf119, expect_capture_match;
+	bool gf119, expect_capture_match, mr3_324;
 	struct lab_g3_level c, t, l;
 	struct regs st, sp, dv, sa, as;
 	u32 *xr, *xp, *hp, *hq;
@@ -126,6 +127,9 @@ setup(struct lab_g3 *g, const struct tcase *c, struct view *v)
 	g->pll = c->pll;
 	g->refpll = c->refpll;
 	g->gf119 = c->gf119;
+	g->multi = c->fbp > 1;
+	g->partitions = c->fbp;
+	g->mr3_324 = c->mr3_324;
 	g->cur_khz = c->cur * 1000;
 	g->tgt_mhz = c->tgt;
 	g->on_pll = c->on_pll;
@@ -166,6 +170,25 @@ diff(const char *what, const u32 *a, int na, const u32 *b, int nb)
 		}
 }
 
+/* GF116 fixtures use NVIDIA words and the actual host memory blocks.
+ * There is no independent Python generator for the multi-partition path. */
+static bool
+check_multi(struct lab_g3 *g, const struct tcase *c)
+{
+	struct view pre = { &c->sp, NULL, NULL, NULL, 0 };
+	struct view post = { &c->sa, NULL, NULL, NULL, 0 };
+
+	setup(g, c, &pre);
+	if (c->fbp != 3 || !lab_g3_target(g) || !lab_g3_pre(g) || !lab_g3_script(g) || pre.unknown)
+		return false;
+	if (g->npre != c->nhp || !c->nhp || memcmp(g->pre, c->hp, 2 * c->nhp * sizeof(u32)) ||
+	    same(c->xr, c->nxr, g->scr, g->nscr) != 1)
+		return false;
+	g->priv = &post;
+	return lab_g3_post(g) && !post.unknown && g->npost == c->nhq && c->nhq &&
+	       !memcmp(g->post, c->hq, 2 * c->nhq * sizeof(u32));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -175,6 +198,7 @@ main(int argc, char **argv)
 	size_t cap = 0;
 	FILE *f;
 	bool verbose = argc > 2 && !strcmp(argv[2], "-v");
+	int multi = 0, multi_ok = 0;
 	int total = 0, distinct = 0, a_py = 0, a_rec = 0, a_stat = 0, b_pre = 0, b_post = 0, c_rec = 0, bad = 0;
 	int bn = 0, bd = 0, bpy = 0, brec = 0, bflow = 0, bhost = 0;
 
@@ -199,6 +223,10 @@ main(int argc, char **argv)
 			c.hosted = strtoul(p, &p, 16);
 			c.cur = strtoul(p, &p, 16);
 			c.f618 = strtoul(p, &p, 16);
+		} else if (!strncmp(p, "fbp ", 4)) {
+			c.fbp = strtoul(p + 4, NULL, 16);
+		} else if (!strncmp(p, "mr3_324 ", 8)) {
+			c.mr3_324 = strtoul(p + 8, NULL, 16);
 		} else if (!strncmp(p, "gf119 ", 6)) {
 			c.gf119 = true;
 			c.expect_capture_match = strtoul(p + 6, NULL, 16);
@@ -251,6 +279,15 @@ main(int argc, char **argv)
 			int py, rec, pre, post, flow, hl;
 			bool okA, okB, okC;
 
+			if (c.fbp) {
+				multi++;
+				if (check_multi(&g, &c))
+					multi_ok++;
+				else
+					printf("   !! %s: GF116 DDR3 mismatch or missing input\n", c.name);
+				goto release;
+			}
+
 			/* метка платы: до последнего '#' (в метках базы '#' есть и внутри) */
 			hash = strrchr(c.name, '#');
 			hl = hash ? (int)(hash - c.name) : (int)strlen(c.name);
@@ -302,6 +339,10 @@ main(int argc, char **argv)
 			setup(&g, &c, &v);
 			okC = lab_g3_target(&g) && lab_g3_pre(&g) && lab_g3_script(&g);
 			flow = okC ? same(c.xr, c.nxr, g.scr, g.nscr) : 0;
+			if (c.mr3_324 && (!rec || !flow)) {
+				printf("   !! %s: conditional MR3 profile differs from capture\n", c.name);
+				bad++;
+			}
 			if (c.gf119 && (!okC || same(c.xp, c.nxp, g.scr, g.nscr) != 1 ||
 					(rec == 1) != c.expect_capture_match || (flow == 1) != c.expect_capture_match)) {
 				printf("   !! %s: GF119 driver sequence differs from the expected trace comparison\n", c.name);
@@ -336,6 +377,7 @@ main(int argc, char **argv)
 				c_rec += flow != 0;
 				bflow += flow != 0;
 			}
+release:
 			free(c.st.reg); free(c.st.val); free(c.sp.reg); free(c.sp.val); free(c.sa.reg); free(c.sa.val);
 			free(c.as.reg); free(c.as.val); free(c.dv.reg); free(c.dv.val); free(c.xr); free(c.xp); free(c.hp); free(c.hq);
 			memset(&c, 0, sizeof(c));
@@ -348,5 +390,7 @@ main(int argc, char **argv)
 	       "      Б: записи хоста C = питон: до %d из %d, после %d из %d. В: из состояния до записей хоста = запись NVIDIA %d из %d.\n"
 	       "      Расхождений C с питоном: %d\n",
 	       total, distinct, a_py, distinct, a_rec, distinct, a_stat, b_pre, total, b_post, total, c_rec, distinct, bad);
-	return bad || !total ? 1 : 0;
+	if (multi)
+		printf("GF116 DDR3: %d/%d exact PMU buffers and host memory blocks\n", multi_ok, multi);
+	return bad || multi != multi_ok || !(total + multi) ? 1 : 0;
 }
