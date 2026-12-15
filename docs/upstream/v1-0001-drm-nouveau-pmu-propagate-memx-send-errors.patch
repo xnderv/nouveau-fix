@@ -1,0 +1,54 @@
+From 573efa4b8eb398bf525f1a169a4311a44c719e47 Mon Sep 17 00:00:00 2001
+From: Alex <xnderv@yandex.com>
+Date: Tue, 15 Dec 2026 14:32:04 +0300
+Subject: [PATCH 1/2] drm/nouveau/pmu: propagate errors sending MEMX_MSG_EXEC
+
+If the PMU command FIFO stays full, gt215_pmu_send() returns -EBUSY
+without queuing the request or filling in the reply. nvkm_memx_fini()
+ignores the error, may log uninitialized reply data and returns success.
+
+Check the send result before using the reply. Free the script on all
+paths and return the error to the caller. Discarding a script without
+executing it still returns zero.
+
+Fixes: ff4b42c7532e ("drm/nouveau/pwr: initial implementation")
+
+---
+OpenAI Codex helped trace the error and prepare the change and a
+standalone C test. The test injected -EBUSY at the PMU send call
+with hardware access stubbed out. No GPU fault was induced.
+
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/pmu/memx.c b/drivers/gpu/drm/nouveau/nvkm/subdev/pmu/memx.c
+index cdbadb5b71d7..f9a9a5954107 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/pmu/memx.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/pmu/memx.c
+@@ -76,6 +76,7 @@ nvkm_memx_fini(struct nvkm_memx **pmemx, bool exec)
+ 	struct nvkm_subdev *subdev = &pmu->subdev;
+ 	struct nvkm_device *device = subdev->device;
+ 	u32 finish, reply[2];
++	int ret = 0;
+ 
+ 	/* flush the cache... */
+ 	memx_out(memx);
+@@ -86,14 +87,18 @@ nvkm_memx_fini(struct nvkm_memx **pmemx, bool exec)
+ 
+ 	/* call MEMX process to execute the script, and wait for reply */
+ 	if (exec) {
+-		nvkm_pmu_send(pmu, reply, PROC_MEMX, MEMX_MSG_EXEC,
+-			      memx->base, finish);
++		ret = nvkm_pmu_send(pmu, reply, PROC_MEMX, MEMX_MSG_EXEC,
++				    memx->base, finish);
++		if (ret)
++			goto out_free;
++
+ 		nvkm_debug(subdev, "Exec took %uns, PMU_IN %08x\n",
+ 			   reply[0], reply[1]);
+ 	}
+ 
++out_free:
+ 	kfree(memx);
+-	return 0;
++	return ret;
+ }
+ 
+ void
