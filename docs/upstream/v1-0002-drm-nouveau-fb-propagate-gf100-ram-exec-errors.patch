@@ -1,0 +1,38 @@
+From 13d81b198c33f1d648682d7c5e22a94b757627bd Mon Sep 17 00:00:00 2001
+From: Alex <xnderv@yandex.com>
+Date: Tue, 15 Dec 2026 14:32:04 +0300
+Subject: [PATCH 2/2] drm/nouveau/fb: return ram_exec() errors from
+ gf100_ram_prog()
+
+ramfuc_exec() already returns the status from nvkm_memx_fini(), but
+gf100_ram_prog() discards it and always reports success. This hides
+a failure to submit the memory script from the clock code.
+
+Return the result of ram_exec() directly. Keep the existing NvMemExec
+setting and the separate tidy callback.
+
+Fixes: aae95ca70814 ("drm/nouveau/fb: implement various bits of work towards memory reclocking")
+
+---
+OpenAI Codex helped trace the error and prepare the change and a
+standalone C test. The test injected -EBUSY at the PMU send call
+with hardware access stubbed out. No GPU fault was induced.
+The clock layer needs separate error handling, as proposed by
+Francesco Magazzu in the following series.
+https://lore.kernel.org/nouveau/20260727152821.128432-1-postadelmaga@gmail.com/
+
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/fb/ramgf100.c b/drivers/gpu/drm/nouveau/nvkm/subdev/fb/ramgf100.c
+index b6b8398eb254..8a4c504d7e96 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/fb/ramgf100.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/fb/ramgf100.c
+@@ -408,8 +408,8 @@ gf100_ram_prog(struct nvkm_ram *base)
+ {
+ 	struct gf100_ram *ram = gf100_ram(base);
+ 	struct nvkm_device *device = ram->base.fb->subdev.device;
+-	ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
+-	return 0;
++
++	return ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
+ }
+ 
+ void
