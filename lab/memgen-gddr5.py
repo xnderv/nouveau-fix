@@ -426,6 +426,10 @@ def generate(B, st, cur_real, tgt, parts, display=True, vsrc=None, wrap=None, ge
         return sh, f2
     def fv(reg, base=None):          # формула VBIOS по маске поверх текущего значения
         mask, fn = F[reg]; b = cur(reg) if base is None else base
+        if reg == 0x10f300 and b == 0x00e00020:
+            b, p0 = B.vb.init_mr0
+            if b in (0, 0xffffffff) or p0 not in (0, b):
+                raise ValueError('GDDR5: missing or conflicting VBIOS MR0 timing')
         return (b & ~mask) | (fn(T, R, M) & mask)
     # MR1 (0x10f330): биты 0–1 — сила выходов, 2–3 — согласование линий данных, 4–5 — согласование адресных линий.
     # Для адресных линий в байте 22 тайминга ДВА значения: биты 1:0 и биты 3:2. Второе берут платы, у которых в регистре
@@ -1520,7 +1524,7 @@ def board_lines(B):
         out.append('gpio ' + ('0 0 0 0 0' if q is None else f'1 {q[0]:x} {q[1]} {q[2]} {q[3]}'))
     out.append(f'hdr {int(B.settle is not None)} {B.settle or 0} {int(B.pwrd is not None)} {B.pwrd or 0:x}')
     v13 = int(vb.rs > 13 and B.varies(lambda L: lo(L['R'][13])))
-    out.append(f'flags {int(B.big)} {int(B.split_train)} {v13} {int(0x10f440 in vb.devinit)}')
+    out.append(f'flags {int(B.big)} {int(B.split_train)} {v13} {int(0x10f440 in vb.devinit)} {vb.init_mr0[0]:x} {vb.init_mr0[1]:x}')
     for off in (0x644, 0x640):
         have = [PART0 + p_ * 0x1000 + off in vb.unk1c for p_ in range(16)]
         out.append('delay ' + f'{sum(1 << p_ for p_ in range(16) if have[p_]):x} ' + ' '.join(f'{vb.unk1c.get(PART0 + p_ * 0x1000 + off, 0):x}' for p_ in range(16)))
@@ -1623,6 +1627,14 @@ def cases(labs, S, inv, key, out_path, synth=False):
                 same = norm(toks_of(s)) == norm(toks_of(dict(ops=unpack(scr))))
                 stat['из них эталон = NVIDIA по смыслу'] += same; stat['из них эталон = NVIDIA по словам'] += same and scr_eq(scr, words_of(s))
             if synth:
+                # Replay the same transition with an init command left in MR0.
+                # Compare the entire script against the original recorded state.
+                cold = {**st, 0x10f300: 0x00e00020}
+                retry = cf.case(f'{lab}:{i}:synth-mr0', bid, cf.state(cold), B, cold,
+                                tgt, parts, disp, vsrc, wrap, g2)
+                if retry != scr:
+                    raise ValueError(f'{lab}:{i}: MR0 recovery changed the script')
+                stat['искусственных'] += 1
                 cl = snap(sorted(B.lv), cur_real)
                 if done[(cl, cur_pll)] >= 2: continue
                 done[(cl, cur_pll)] += 1

@@ -106,6 +106,7 @@ struct lab_g5_cfg {			/* one rammap entry (a frequency range) and what hangs on 
 
 /* A board the way the generator sees it: everything it takes from the VBIOS. Filled by lab_g5_parse(). */
 struct lab_g5_board {
+	u32 init_mr0[2]; /* selected common / partition 0 timings: 0 absent, ~0u conflicting */
 	u8  rs;					/* length of a ramcfg entry: 12..16 */
 	u8  ncfg, nslot, nlv;
 	u8  part_slot[LAB_G5_PARTS];		/* table set of a partition's memory: 0 the board's own, 0xff none in the VBIOS */
@@ -714,7 +715,21 @@ lab_g5_fv(struct lab_g5 *g, u32 reg, const u8 *T, const u8 *R)
 {
 	u32 mask, f = lab_g5_f(reg, T, R, g->tgt, &mask);
 
-	return (lab_g5_cur(g, reg) & ~mask) | (f & mask);
+	u32 base = lab_g5_cur(g, reg);
+
+	/* Some boards still expose this init command on the first switch.
+	 * Restore WL from the mapped VBIOS column before applying the target
+	 * timing. Keep every other live value and the normal write sequence. */
+	if (reg == 0x10f300 && base == 0x00e00020) {
+		u32 common = g->b->init_mr0[0], p0 = g->b->init_mr0[1];
+
+		if (!common || common == ~0u || (p0 && p0 != common)) {
+			lab_g5_fail(g, "GDDR5: missing or conflicting VBIOS MR0 timing");
+			return 0;
+		}
+		base = common;
+	}
+	return (base & ~mask) | (f & mask);
 }
 
 /* After a common write: partitions with another memory kind get their own value (the same formula over the second
@@ -1622,12 +1637,28 @@ static const u8 lab_g5_oplen[256] = {
 	[0x8d] = 1, [0x8e] = 1, [0x90] = 9, [0x92] = 1, [0x96] = 17, [0x97] = 13, [0x9a] = 7, [0xa9] = 2, [0xaa] = 1,
 };
 
-/* Do the VBIOS init scripts set register 0x10f440? A static walk over the opcodes: conditions are not evaluated (every
+/* Only timing words from the selected 0x8f column can supply WL. The
+ * same register also receives commands during init. Since the walk
+ * follows both sides of branches, never resolve a conflict by order. */
+static void
+lab_g5_init_mr0(struct lab_g5_board *b, u64 addr, u32 data)
+{
+	u32 *slot;
+
+	if (addr != 0x10f300 && addr != 0x110300)
+		return;
+	if ((data & ~0x0f7fu) || !(data & 7))
+		return;
+	slot = &b->init_mr0[addr == 0x110300];
+	*slot = !*slot || *slot == data ? data : ~0u;
+}
+
+/* Find MR0 timing words and writes to 0x10f440. Conditions are not evaluated (every
  * branch is listed), jumps and subroutines are followed, no opcode is visited twice. Only writes whose value the walk
  * is sure of count: plain and masked register writes and the strap-indexed group of the board's own strap; copies
  * from other registers and table lookups do not. seen: one zeroed bit per byte of the image. */
 static void
-lab_g5_devinit(struct lab_g5_rom *r, const struct lab_g5_bit *bI, u32 rcm, u32 strap, u8 *seen, bool *hit)
+lab_g5_devinit(struct lab_g5_rom *r, const struct lab_g5_bit *bI, u32 rcm, u32 strap, u8 *seen, struct lab_g5_board *b)
 {
 	struct { u64 o; u32 steps; } st[LAB_G5_WALK_DEPTH];
 	u32 ptr[LAB_G5_SCRIPTS], np = 0, script, macro, func, sp, steps, op, n, i, j, m, s;
@@ -1710,8 +1741,13 @@ lab_g5_devinit(struct lab_g5_rom *r, const struct lab_g5_bit *bI, u32 rcm, u32 s
 				o += 7;
 				for (i = 0; i < n; i++) {
 					for (j = 0; j < rcm; j++, o += 4) {
-						lab_g5_r32(r, o);
-						if (j == strap && tgt + (u64)m * i == 0x10f440)
+						u32 data = lab_g5_r32(r, o);
+						u64 addr = tgt + (u64)m * i;
+
+						if (j != strap)
+							continue;
+						lab_g5_init_mr0(b, addr, data);
+						if (addr == 0x10f440)
 							reg = 0x10f440;
 					}
 				}
@@ -1855,7 +1891,7 @@ lab_g5_devinit(struct lab_g5_rom *r, const struct lab_g5_bit *bI, u32 rcm, u32 s
 			if (r->bad)
 				return;
 			if (reg == 0x10f440)
-				*hit = true;
+				b->dev440 = true;
 			if (call) {
 				if (sp == LAB_G5_WALK_DEPTH) {
 					r->bad = true;
@@ -1974,7 +2010,7 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 	u32 sets[LAB_G5_SLOTS], lo, hi, f, avail;
 	u64 base = 0, off, p, bit, po, rammap, timing, perf, o, e, t, q, d, data, dcb, gp, addr;
 	u8 live[32], *dst;
-	bool found = false, hit = false, over = false, pll;
+	bool found = false, over = false, pll;
 	u8 first13 = 0;
 
 	for (i = 0; i < sizeof(*b); i++)
@@ -2151,10 +2187,9 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 	if (r->bad)
 		return "delay script past the end of the image";
 
-	lab_g5_devinit(r, &bI, rcm, idx, seen, &hit);
+	lab_g5_devinit(r, &bI, rcm, idx, seen, b);
 	if (r->bad)
 		return "init scripts past the end of the image or nested too deep";
-	b->dev440 = hit;
 
 	/* the PLL table: type 0x04 is the memory PLL, 0x0c its reference PLL */
 	if (!bC.have)

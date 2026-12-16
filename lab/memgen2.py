@@ -88,11 +88,16 @@ class Vbios:
         for i, s in enumerate(self.rom.scripts()):
             vd.walk(self.rom, self.rom.A(s), wr, vis, 0, i)
         self.devinit = {}; self.devinit_unsure = set()
+        self.init_mr0 = [0, 0]  # 0x8f timings only, separate from the last command in devinit
         for w in wr:
             op = w.get('op'); a = w.get('reg')
             if op in ('zm_reg', 'zm_reg_sequence', 'zm_reg_group', 'zm_reg16', 'macro', 'zm_reg_indirect'): self.devinit[a] = w['val']
             elif op == 'ram_restrict_zm_reg_group':
-                if w.get('strap') == strap: self.devinit[a] = w['val']
+                if w.get('strap') != strap: continue
+                self.devinit[a] = val = w['val']
+                if a in (0x10f300, 0x110300) and not (val & ~0xf7f) and val & 7:
+                    slot = int(a == 0x110300)
+                    self.init_mr0[slot] = val if self.init_mr0[slot] in (0, val) else 0xffffffff
             elif op == 'nv_reg': self.devinit[a] = (self.devinit.get(a, 0) & w['mask']) | w['val']
             elif op == 'andn_reg': self.devinit[a] = self.devinit.get(a, 0) & ~w['mask'] & 0xffffffff
             elif op == 'or_reg': self.devinit[a] = self.devinit.get(a, 0) | w['mask']

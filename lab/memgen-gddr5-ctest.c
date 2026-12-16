@@ -128,7 +128,8 @@ board_print(FILE *f, const struct lab_g5_board *b)
 			fprintf(f, "gpio 1 %x %u %u %u\n", gq->reg, gq->shift, gq->log0, gq->log1);
 	}
 	fprintf(f, "hdr %u %u %u %x\n", b->have_settle, b->settle, b->have_pwrd, b->pwrd);
-	fprintf(f, "flags %u %u %u %u\n", b->big, b->split_train, b->varies13, b->dev440);
+	fprintf(f, "flags %u %u %u %u %x %x\n", b->big, b->split_train, b->varies13, b->dev440,
+		b->init_mr0[0], b->init_mr0[1]);
 	fprintf(f, "delay %x", b->d644_have);
 	for (i = 0; i < 16; i++)
 		fprintf(f, " %x", b->d644[i]);
@@ -377,7 +378,9 @@ cases_main(const char *path)
 			b->have_settle = v[0]; b->settle = v[1]; b->have_pwrd = v[2]; b->pwrd = v[3];
 		} else if (!strncmp(p, "flags ", 6)) {
 			unsigned v[4];
-			sscanf(p + 6, "%u %u %u %u", &v[0], &v[1], &v[2], &v[3]);
+			if (sscanf(p + 6, "%u %u %u %u %x %x", &v[0], &v[1], &v[2], &v[3],
+				   &b->init_mr0[0], &b->init_mr0[1]) != 6)
+				return 2;
 			b->big = v[0]; b->split_train = v[1]; b->varies13 = v[2]; b->dev440 = v[3];
 		} else if (!strncmp(p, "delay ", 6)) {
 			u32 *dst = ndl ? b->d640 : b->d644;
@@ -623,10 +626,67 @@ cases_main(const char *path)
 	return ok == total && boots_ok == boots && cl_ok == cl_n && !cm_bad ? 0 : 1;
 }
 
+static bool
+mr0_read(void *priv, u32 reg, u32 *val)
+{
+	*val = *(const u32 *)priv;
+	return reg == 0x10f300;
+}
+
+static int
+mr0_test(void)
+{
+	static const struct { u32 live, common, p0, expected; } cases[] = {
+		{ 0xe00020, 0x11d, 0x11d, 0x11d }, /* first downclock */
+		{ 0xe00020, 0x112, 0,     0x11a }, /* WL from ROM, other fields from target */
+		{ 0xe00020, 0x003, 0,     0x11b },
+		{ 0x000115, 0x112, 0x112, 0x11d }, /* normal live WL wins */
+		{ 0xe00000, 0x115, 0,     0xe00118 }, /* no broader match */
+		{ 0xe00020, 0,     0x115, 0 },
+		{ 0xe00020, 0x115, 0x112, 0 },
+		{ 0xe00020, ~0u,   0,     0 },
+	};
+	static struct lab_g5_board b;
+	static struct lab_g5 g;
+	const u8 timing[] = { 5, 0, 8 };
+	u32 live, i, val;
+
+	lab_g5_init_mr0(&b, 0x10f300, 0x115);
+	lab_g5_init_mr0(&b, 0x10f300, 0xe00020);
+	lab_g5_init_mr0(&b, 0x10f300, 0x110);
+	lab_g5_init_mr0(&b, 0x110300, 0x115);
+	if (b.init_mr0[0] != 0x115 || b.init_mr0[1] != 0x115)
+		return 1;
+	lab_g5_init_mr0(&b, 0x10f300, 0x112);
+	lab_g5_init_mr0(&b, 0x10f300, 0x115);
+	if (b.init_mr0[0] != ~0u)
+		return 1;
+
+	g.b = &b;
+	g.rd = mr0_read;
+	g.priv = &live;
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		lab_g5_reset(&g);
+		g.err = NULL;
+		live = cases[i].live;
+		b.init_mr0[0] = cases[i].common;
+		b.init_mr0[1] = cases[i].p0;
+		val = lab_g5_fv(&g, 0x10f300, timing, NULL);
+		if (val != cases[i].expected || !!g.err != !cases[i].expected) {
+			fprintf(stderr, "MR0 case %u: got %08x, %s\n", i, val, g.err ? g.err : "ok");
+			return 1;
+		}
+	}
+	return 0;
+}
+
 int
 main(int argc, char **argv)
 {
 	int i;
+
+	if (mr0_test())
+		return 1;
 
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-v"))
