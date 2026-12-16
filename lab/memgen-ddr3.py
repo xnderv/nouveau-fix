@@ -23,7 +23,8 @@ def load(name):
     m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
 
 CLX = {5: 2, 6: 4, 7: 6, 8: 8, 9: 10, 10: 12, 11: 14, 12: 1, 13: 3, 14: 5}       # задержка чтения -> код MR0 (A6 A5 A4 A2)
-WRX = {5: 1, 6: 2, 7: 3, 8: 4, 10: 5, 12: 6, 14: 7, 15: 7, 16: 0}               # восстановление записи -> код MR0
+# GF108, NVIDIA 390.157: WR stays 11 in the controller, MR0 uses the same code as 12.
+WRX = {5: 1, 6: 2, 7: 3, 8: 4, 10: 5, 11: 6, 12: 6, 14: 7, 15: 7, 16: 0}
 CWLX = {5: 0, 6: 1, 7: 2, 8: 3, 9: 4, 10: 5}                                    # задержка записи -> код MR2
 HOST_TOUCHED = set()          # регистры, которые читают записи хоста (для стенда на C)
 FRAME_TO = 0x02b5f070        # предел ожидания кадра, нс: одинаков во всех записях трёх плат; от VBIOS не зависит
@@ -166,6 +167,11 @@ def want_pll(flags, mhz):
     return (3240 % mhz) != 0 or not 0 <= 3240 // mhz - 2 <= 63          # флага нет: делитель, если он даёт частоту точно
 
 
+def keep_odt(vb):
+    """GF108: сохраняем согласование из MR1, когда все уровни выбранной конфигурации дают ноль."""
+    return not any(level(vb, m)['T'][0x0e] & 7 for m in mem_flags(vb) if m)
+
+
 def uses_618(vb):
     """использует ли плата регистр 0x10f618: в VBIOS хотя бы у одного уровня памяти его значение (младшая тетрада байта 3
     ramcfg) не ноль. 26.11, по сверке на железе (GT 630M) и по трём записям NVIDIA: на платах, где оно ноль на всех
@@ -243,6 +249,8 @@ def generate(vb, lim, st, cur_mhz, on_pll, tgt_mhz, tgt_pll=True, display=True):
     # --- память остановлена
     w(0x10f200, cur(0x10f200) & ~0x800, True)
     m1 = cur(0x10f304)
+    if keep_odt(vb) and not ((C['T'][0x0e] | T[0x0e]) & 7):
+        odt = m1 & 0x244
     if (m1 & 0x244) & ~odt:              # согласование линий: снять — заранее, поставить — после смены такта
         w(0x10f304, (m1 & ~0x244) | (m1 & 0x244 & odt))
     if not b4:
@@ -622,11 +630,13 @@ def cmd_cases(label, rom, raw, scripts, states, memhost, out):
             f.write(f'p {tgt:x} {int(on_pll)} {int(tgt_pll)} {int(display)} {int(first)} {int(i in H)} {cur:x} {int(uses_618(vb))}\n')
             if mr3_324(vb):
                 f.write('mr3_324 1\n')
+            if keep_odt(vb):
+                f.write('keep_odt 1\n')
             f.write('pll ' + ' '.join(f'{lim[k]:x}' for k in ('refclk', 'min_freq', 'max_freq', 'min_in', 'max_in', 'min_m', 'max_m', 'min_n', 'max_n', 'min_p', 'max_p')) + '\n')
             for nm, lv in (('c', C), ('t', L), ('l', low)):
                 for k in 'TRM': f.write(f'{k}{nm} {len(lv[k]):x} {hx(lv[k])}\n')
             for nm, d in (('st', cut(st)), ('sp', cut(spraw)), ('dv', cut(vb.devinit)), ('sa', cut(after)), ('as', assumed)):
-                f.write(f'{nm} {len(d):x} ' + ' '.join(f'{a:x} {v & 0xffffffff:x}' for a, v in sorted(d.items())) + '\n')
+                f.write(f'{nm} {len(d):x}' + ''.join(f' {a:x} {v & 0xffffffff:x}' for a, v in sorted(d.items())) + '\n')
             f.write(f'xr {len(s["words"]):x} {hx(s["words"])}\n')
             w = to_words(toks); f.write(f'xp {len(w):x} {hx(w)}\n')
             f.write(f'hp {len(pre):x} ' + ' '.join(f'{a:x} {v & 0xffffffff:x}' for a, v in pre) + '\n')

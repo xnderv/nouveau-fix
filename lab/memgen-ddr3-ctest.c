@@ -29,7 +29,7 @@ struct tcase {
 	int fbp;
 	int on_pll, tgt_pll, display, first, hosted, f618;
 	struct lab_g3_pll pll, refpll;
-	bool gf119, expect_capture_match, mr3_324;
+	bool gf119, expect_capture_match, mr3_324, keep_odt;
 	struct lab_g3_level c, t, l;
 	struct regs st, sp, dv, sa, as;
 	u32 *xr, *xp, *hp, *hq;
@@ -130,6 +130,7 @@ setup(struct lab_g3 *g, const struct tcase *c, struct view *v)
 	g->multi = c->fbp > 1;
 	g->partitions = c->fbp;
 	g->mr3_324 = c->mr3_324;
+	g->keep_odt = c->keep_odt;
 	g->cur_khz = c->cur * 1000;
 	g->tgt_mhz = c->tgt;
 	g->on_pll = c->on_pll;
@@ -227,6 +228,8 @@ main(int argc, char **argv)
 			c.fbp = strtoul(p + 4, NULL, 16);
 		} else if (!strncmp(p, "mr3_324 ", 8)) {
 			c.mr3_324 = strtoul(p + 8, NULL, 16);
+		} else if (!strncmp(p, "keep_odt ", 9)) {
+			c.keep_odt = strtoul(p + 9, NULL, 16);
 		} else if (!strncmp(p, "gf119 ", 6)) {
 			c.gf119 = true;
 			c.expect_capture_match = strtoul(p + 6, NULL, 16);
@@ -278,6 +281,7 @@ main(int argc, char **argv)
 			char *hash, *bname;
 			int py, rec, pre, post, flow, hl;
 			bool okA, okB, okC;
+			bool retained_odt = c.keep_odt && (rd(&v, 0x10f304) & 0x244);
 
 			if (c.fbp) {
 				multi++;
@@ -339,8 +343,10 @@ main(int argc, char **argv)
 			setup(&g, &c, &v);
 			okC = lab_g3_target(&g) && lab_g3_pre(&g) && lab_g3_script(&g);
 			flow = okC ? same(c.xr, c.nxr, g.scr, g.nscr) : 0;
-			if (c.mr3_324 && (!rec || !flow)) {
-				printf("   !! %s: conditional MR3 profile differs from capture\n", c.name);
+			/* Require both entry paths to match for every observed MR exception,
+			 * including repeat uploads. Other captures can differ in clock policy. */
+			if ((c.mr3_324 || c.t.T[0] == 11 || retained_odt) && (!rec || !flow)) {
+				printf("   !! %s: DDR3 mode register profile differs from capture\n", c.name);
 				bad++;
 			}
 			if (c.gf119 && (!okC || same(c.xp, c.nxp, g.scr, g.nscr) != 1 ||

@@ -30,7 +30,7 @@
  
  struct gf100_ramfuc {
  	struct ramfuc base;
-@@ -96,8 +112,14 @@
+@@ -96,8 +112,15 @@
  	struct ramfuc_reg r_0x13d8f4;
  };
  
@@ -42,10 +42,11 @@
  struct gf100_ram {
  	struct nvkm_ram base;
 +	enum lab_ram_path path;
++	bool lab_keep_odt;
  	struct gf100_ramfuc fuc;
  	struct nvbios_pll refpll;
  	struct nvbios_pll mempll;
-@@ -123,6 +145,9200 @@
+@@ -123,6 +146,9210 @@
  	}
  }
  
@@ -3256,6 +3257,7 @@
 +	bool multi;		/* GF116 DDR3, three active partitions, fixed reference PLL */
 +	int partitions;
 +	bool mr3_324;		/* conditional VBIOS sequence, independent of partition count */
++	bool keep_odt;		/* GF108: no active level programs termination */
 +	u32 refcoef, cur_khz;
 +	u32 tgt_mhz;				/* target frequency from the VBIOS level table */
 +	bool on_pll, tgt_pll;			/* memory clock source now and after: PLL or divider */
@@ -3279,7 +3281,8 @@
 +static const u16 lab_g3_mr3[] = { 0x3cb, 0x6cb, 0x1cb, 0x3ca, 0x6ca, 0x1ca };
 +
 +static const u8 lab_g3_cl[]  = { 5, 2, 6, 4, 7, 6, 8, 8, 9, 10, 10, 12, 11, 14, 12, 1, 13, 3, 14, 5 };
-+static const u8 lab_g3_wr[]  = { 5, 1, 6, 2, 7, 3, 8, 4, 10, 5, 12, 6, 14, 7, 15, 7, 16, 0 };
++/* GF108 DDR3, NVIDIA 390.157: keep WR=11 in 0x10f298, encode it as 6 in MR0. */
++static const u8 lab_g3_wr[]  = { 5, 1, 6, 2, 7, 3, 8, 4, 10, 5, 11, 6, 12, 6, 14, 7, 15, 7, 16, 0 };
 +static const u8 lab_g3_cwl[] = { 5, 0, 6, 1, 7, 2, 8, 3, 9, 4, 10, 5 };
 +
 +static void
@@ -3289,7 +3292,7 @@
 +		g->err = why;
 +}
 +
-+/* clock count from the VBIOS -> DDR3 mode register code (JESD79-3; the same tables as nouveau's fb/sddr3.c) */
++/* VBIOS clock count to DDR3 mode register code, including observed aliases. */
 +static u32
 +lab_g3_xlat(struct lab_g3 *g, const u8 *tab, int n, u8 key, const char *what)
 +{
@@ -3723,7 +3726,7 @@
 +	const bool on_pll = g->on_pll, tgt_pll = g->tgt_pll;
 +	const u32 mhz = g->tgt_mhz, hi = L->M[2] | L->M[3] << 8;
 +	const u32 f018 = lab_g3_f018(g), rng824 = hi <= 450 ? 0x00006000 : 0;
-+	const u32 odt = (T[0x0e] & 1) << 2 | (T[0x0e] & 2) << 5 | (T[0x0e] & 4) << 7;
++	u32 odt = (T[0x0e] & 1) << 2 | (T[0x0e] & 2) << 5 | (T[0x0e] & 4) << 7;
 +	const u32 t290 = (u32)T[9] << 24 | T[7] << 17 | T[5] << 8 | T[3];
 +	const bool dual = g->gf119 || g->multi;
 +	const int lines = g->multi ? g->partitions : (g->gf119 ? 1 : LAB_G3_FBPA);
@@ -3789,6 +3792,10 @@
 +	/* memory stopped */
 +	lab_g3_w(g, 0x10f200, lab_g3_cur(g, 0x10f200) & ~0x00000800, true);
 +	m1 = lab_g3_cur(g, 0x10f304);
++	/* GF108 GT 730 keeps the MR1 termination set at POST even though
++	 * all selected timing rows say zero. DLL changes are independent. */
++	if (g->keep_odt && !((C->T[0x0e] | T[0x0e]) & 7))
++		odt = m1 & 0x244;
 +	if ((m1 & 0x244) & ~odt)		/* termination: clear early, set after the clock change */
 +		lab_g3_w(g, 0x10f304, (m1 & ~0x00000244) | (m1 & 0x244 & odt), false);
 +	if (!b4)
@@ -4260,6 +4267,7 @@
 +	else if (!why && lab_gen_level(subdev, 0, true, &lv))
 +		why = "the VBIOS memory tables (rammap, ramcfg, timing) are not version 1.0 of the known size";
 +	lab_gen_f618 = false;
++	ram->lab_keep_odt = device->chipset == 0xc1;
 +	for (i = 0; !why && i < n; i++) {
 +		if (!mhz[i])
 +			continue;
@@ -4270,6 +4278,8 @@
 +			why = "GF116 DDR3 needs PLL memory levels";
 +		else if (lv.R[3] & 0x0f)
 +			lab_gen_f618 = true;
++		if (!why && (lv.T[0x0e] & 7))
++			ram->lab_keep_odt = false;
 +		if (mhz[i] == 324)
 +			acquire = true;
 +	}
@@ -4321,6 +4331,7 @@
 +	g->run = -1;
 +	g->display = !g->gf119 || device->disp;	/* as NVIDIA at run time; with no active head the frame wait is skipped by the PMU code */
 +	g->f618 = lab_gen_f618;
++	g->keep_odt = ram->lab_keep_odt;
 +	g->tgt_mhz = freq / 1000;
 +	for (i = 0; i < n; i++)
 +		if (mhz[i] == g->tgt_mhz) {
@@ -9246,7 +9257,7 @@
  int
  gf100_ram_calc(struct nvkm_ram *base, u32 freq)
  {
-@@ -142,6 +9358,28 @@
+@@ -142,6 +9369,28 @@
  	int from, mode;
  	int N1, M1, P;
  	int ret;
@@ -9275,7 +9286,7 @@
  
  	/* lookup memory config data relevant to the target frequency */
  	rammap.data = nvbios_rammapEm(bios, freq / 1000, &ver, &rammap.size,
-@@ -268,7 +9506,10 @@
+@@ -268,7 +9517,10 @@
  	ram_wr32(fuc, 0x100b0c, 0x00080012);
  // 0x00030014 // 0x00000000 // 0x02b5f070
  // 0x00030014 // 0x00010000 // 0x02b5f070
@@ -9287,7 +9298,7 @@
  // 0x00020034 // 0x0000000a
  // 0x00030020 // 0x00000001 // 0x00000000
  
-@@ -322,7 +9563,7 @@
+@@ -322,7 +9574,7 @@
  		ram_wr32(fuc, 0x10f344, 0x00600009);
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700008);
@@ -9296,7 +9307,7 @@
  		ram_wr32(fuc, 0x10f830, 0x00300017);
  		gf100_ram_train(fuc, 0x80021001);
  		gf100_ram_train(fuc, 0x80081001);
-@@ -333,7 +9574,8 @@
+@@ -333,7 +9585,8 @@
  // 0x00030020 // 0x00000000 // 0x00000000
  // 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -9306,7 +9317,7 @@
  	} else {
  		ram_wr32(fuc, 0x10f800, 0x00001800);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
-@@ -376,7 +9618,7 @@
+@@ -376,7 +9629,7 @@
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700000);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
@@ -9315,7 +9326,7 @@
  
  		gf100_ram_train(fuc, 0x800e1008);
  
-@@ -386,7 +9628,8 @@
+@@ -386,7 +9639,8 @@
  	// 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -9325,7 +9336,7 @@
  		ram_nsec(fuc, 100000);
  		ram_wr32(fuc, 0x10f9b0, 0x05313f41);
  		ram_wr32(fuc, 0x10f9b4, 0x00002f50);
-@@ -408,6 +9651,10 @@
+@@ -408,6 +9662,10 @@
  {
  	struct gf100_ram *ram = gf100_ram(base);
  	struct nvkm_device *device = ram->base.fb->subdev.device;
@@ -9336,7 +9347,7 @@
  
  	return ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
  }
-@@ -416,6 +9663,14 @@
+@@ -416,6 +9674,14 @@
  gf100_ram_tidy(struct nvkm_ram *base)
  {
  	struct gf100_ram *ram = gf100_ram(base);
@@ -9351,7 +9362,7 @@
  	ram_exec(&ram->fuc, false);
  }
  
-@@ -445,6 +9700,7 @@
+@@ -445,6 +9711,7 @@
  		return 0;
  	}
  
@@ -9359,7 +9370,7 @@
  	/* prepare for ddr link training, and load training patterns */
  	for (i = 0; i < 0x30; i++) {
  		nvkm_wr32(device, 0x10f968, 0x00000000 | (i << 8));
-@@ -580,6 +9836,11 @@
+@@ -580,6 +9847,11 @@
  	if (ret)
  		return ret;
  
@@ -9371,7 +9382,7 @@
  	ret = nvbios_pll_parse(bios, 0x0c, &ram->refpll);
  	if (ret) {
  		nvkm_error(subdev, "mclk refpll data not found\n");
-@@ -592,6 +9853,11 @@
+@@ -592,6 +9864,11 @@
  		return ret;
  	}
  

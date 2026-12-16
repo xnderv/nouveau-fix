@@ -29,7 +29,8 @@ key = json.load(open(os.path.join(OUT, 'inventory-key.json')))
 CHIP = {'nvc1': 'GF108', 'nvd9': 'GF119'}
 
 CLX = {5: 2, 6: 4, 7: 6, 8: 8, 9: 10, 10: 12, 11: 14, 12: 1, 13: 3, 14: 5}       # задержка чтения -> код MR0 (A6 A5 A4 A2)
-WRX = {5: 1, 6: 2, 7: 3, 8: 4, 10: 5, 12: 6, 14: 7, 15: 7, 16: 0}               # восстановление записи -> код MR0
+# GF108, NVIDIA 390.157: WR stays 11 in the controller, MR0 uses the same code as 12.
+WRX = {5: 1, 6: 2, 7: 3, 8: 4, 10: 5, 11: 6, 12: 6, 14: 7, 15: 7, 16: 0}
 CWLX = {5: 0, 6: 1, 7: 2, 8: 3, 9: 4, 10: 5}                                    # задержка записи -> код MR2
 DREG = [0x10f200, 0x10f224, 0x10f294, 0x10f298, 0x10f29c, 0x10f2a0, 0x10f300, 0x10f304, 0x10f320, 0x10f604, 0x10f610, 0x10f614,
         0x10f658, 0x10f660, 0x10f808, 0x10f824, 0x10f830, 0x10f870, 0x10f874, 0x10f910, 0x10f914, 0x1373ec, 0x1373f8, 0x132018,
@@ -97,6 +98,19 @@ def pick(vb, W):
 
 
 def bit(x): return 1 if x else 0
+def mr1_odt(x):
+    """Независимый прогноз из VBIOS. При сохранении ODT исходное поле берём из POST."""
+    vb = x['vb']
+    raw = x['T'][0x0e] & 7
+    if x['chip'] == 'nvc1' and not raw:
+        try:
+            if not any(vb.tables(m)[0][0x0e] & 7 for m in vb.mem.values() if m):
+                return vb.devinit.get(0x10f304)
+        except ValueError:
+            return None
+    return (raw & 1) << 2 | (raw & 2) << 5 | (raw & 4) << 7
+
+
 # правило: (регистр, маска поля, имя, источник, чипы или None, функция(T, R, M, vb) -> ожидаемое значение поля или None)
 RULES = [
     (0x10f290, 0xffffffff, 'RP, RAS, RFC, RC — четыре тайминга строк', 'С17', None, lambda T, R, M, vb: t290(T)),
@@ -112,9 +126,8 @@ RULES = [
     (0x10f2a0, 0x001f8000, 'RRD', 'С17', None, lambda T, R, M, vb: T[0xc] << 15),
     (0x10f224, 0x00ff0000, 'байт 0x12 записи таймингов', 'М', None, lambda T, R, M, vb: T[0x12] << 16 if vb.tl > 0x12 else None),
     (0x10f300, 0x00000074, 'MR0: код задержки чтения CL', 'СТ', None, lambda T, R, M, vb: ((CLX[T[2]] & 0xe) << 3 | (CLX[T[2]] & 1) << 2) if T[2] in CLX else None),
-    (0x10f300, 0x00000e00, 'MR0: код восстановления после записи WR', 'СТ', None, lambda T, R, M, vb: (WRX[T[0]] << 9) if T[0] in WRX else None),
+    (0x10f300, 0x00000e00, 'MR0: код восстановления после записи WR', 'СТ+М', None, lambda T, R, M, vb: (WRX[T[0]] << 9) if T[0] in WRX else None),
     (0x10f304, 0x00000001, 'MR1: DLL памяти выключена (ramcfg байт 2, бит 6)', 'СТ', None, lambda T, R, M, vb: bit(R[2] & 0x40)),
-    (0x10f304, 0x00000244, 'MR1: согласование линий ODT (тайминги, байт 0xe)', 'СТ', None, lambda T, R, M, vb: (T[0xe] & 1) << 2 | (T[0xe] & 2) << 5 | (T[0xe] & 4) << 7),
     (0x10f320, 0x00000038, 'MR2: код задержки записи CWL', 'СТ', None, lambda T, R, M, vb: (CWLX[T[0x13]] << 3) if vb.tl > 0x13 and T[0x13] in CWLX else None),
     (0x10f658, 0xffffffff, 'задержки линий числами: ramcfg байты 5, 6 (0, если бит 3 байта 4 диапазона снят)', 'GT', None, lambda T, R, M, vb: (R[6] << 16 | R[5] << 8 | R[5]) if M[4] & 8 else 0),
     (0x10f660, 0xffffffff, 'задержки линий числами: ramcfg байты 7, 8', 'GT', None, lambda T, R, M, vb: (R[8] << 8 | R[7]) if M[4] & 8 else None),
@@ -138,7 +151,8 @@ RULES = [
     (0x10f618, 0xffffffff, 'ramcfg байт 3, младшая тетрада × 0x11111111', 'М', None, lambda T, R, M, vb: (R[3] & 0xf) * 0x11111111),
     (0x10f200, 0x00001000, 'бит 12 = не (ramcfg байт 2, бит 3) — у GF119 правило неполное', 'С17', ('nvc1',), lambda T, R, M, vb: bit(not R[2] & 8) << 12),
 ]
-FRULES = [   # правила, которым нужна частота цели: функция(x) от строки скрипта
+FRULES = [   # правила, которым нужен контекст скрипта
+    (0x10f304, 0x00000244, 'MR1: согласование линий ODT (байт 0xe или исходное значение на GF108)', 'СТ+М', None, mr1_odt),
     (0x132018, 0x10000000, 'бит 28 = частота не выше 750 МГц — у GT21x то же в 0x004018 (GF119: частота из скрипта не восстановлена)', 'GT', ('nvc1',), lambda x: bit(x['mhz'] <= 750) << 28 if x['mhz'] else None),
     (0x132018, 0x00004000, 'бит 14 = верхний диапазон (выше 450 МГц)', 'М', None, lambda x: bit(x['rng'][0] > 450) << 14),
     (0x10f830, 0x00000006, 'биты 1–2 = частота не выше 500 МГц — у GT21x то же в 0x100700 (только NVA3)', 'GT', ('nvc1',), lambda x: (6 if x['mhz'] <= 500 else 0) if x['mhz'] else None),
@@ -152,6 +166,7 @@ FRULES = [   # правила, которым нужна частота цели
 ]
 RULES = [(r, m, n, sr, ch, (lambda x, fn=fn: fn(x['T'], x['R'], x['M'], x['vb']))) for r, m, n, sr, ch, fn in RULES] + FRULES
 SRC = {'С17': 'открытая ветка Сплита 2017 (путь GDDR5 для Fermi)', 'С17+СТ': 'она же + стандарт DDR3 (режим без DLL)',
+       'СТ+М': 'стандарт DDR3 и наблюдения на GF108 GT 730 (раздел 13 карты полей)',
        'СТ': 'стандарт DDR3 + nouveau fb/sddr3.c', 'GT': 'nouveau fb/ramgt215.c (DDR3 у GT21x, 2014)', 'М': 'найдено этим инструментом (--explain)'}
 
 recs = []
