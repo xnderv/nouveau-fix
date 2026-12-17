@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check manual and automatic GF116 DDR3 transitions on a three-level card. Run as the desktop user, on AC."""
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,8 @@ LEVELS = ("03", "07", "0f")
 CONFIG = {"lab_core":"Y", "lab_mem":"Y", "lab_mem_only":"N", "lab_mem_gen":"1",
           "lab_gov":"0", "lab_gov_nv":"1", "lab_perf_ms":"1000", "lab_nv_hub07mem":"1",
           "lab_nv_xbarmem":"-1"}
+BOOT_OPTIONS = ("nouveau.lab_core=1 nouveau.lab_mem=1 nouveau.lab_mem_gen=1 "
+                "nouveau.lab_gov=2 nouveau.lab_gov_nv=1")
 BAD = re.compile(r"done ret -|LAB ram (?:prog|calc) ret -|does not answer|memory SKIPPED|"
                  r"memory stays at|memory untouched|not at the target|GPU lockup|MMU fault|"
                  r"outside the designed range|job timeout|timed out|error setting pstate|channel .*killed|"
@@ -29,6 +32,10 @@ PROFILE = "LAB GF116 DDR3: 3 partitions"
 
 
 class Stop(Exception):
+    pass
+
+
+class Incomplete(Stop):
     pass
 
 
@@ -56,7 +63,7 @@ def journal(folder, boot, gpu, port, recovery=False):
     text = root("journalctl","-k","-b",boot,"-o","short-monotonic","--no-pager","--no-hostname")
     lines = [row for row in text.splitlines() if gpu in row or (port in row and ("AER:" in row or "DPC:" in row))]
     if not lines:
-        raise Stop("No GPU journal available for this boot.")
+        raise Incomplete("No GPU journal available for this boot.")
     result = "\n".join(lines)+"\n"
     save(folder/("recovered.log" if recovery else "gpu.log"),result)
     return result
@@ -102,18 +109,39 @@ def check_fault(log):
 def check_ac():
     if not any(read(p/"online")=="1" for p in Path("/sys/class/power_supply").glob("*")
                if read(p/"type")=="Mains"):
-        raise Stop("Connect the AC adapter.")
+        raise Incomplete("Connect the AC adapter.")
+
+def governor(value):
+    root("tee",PARAM/"lab_gov",data=str(value)+"\n")
+    if read(PARAM/"lab_gov")!=str(value):
+        raise Stop("Governor setting did not take effect.")
+
+
+@contextmanager
+def manual_start(folder):
+    # CONFIG requires lab_gov=0 at entry. Roll back even if the enabling
+    # write succeeded but its readback, final GPU log or teardown failed.
+    try:
+        yield
+    except BaseException:
+        if read(PARAM/"lab_gov") != "0":
+            try:
+                governor(0)
+            except (Stop,OSError,sp.SubprocessError) as e:
+                note(folder,f"Unable to stop governor: {e}. Reboot to the stock image.")
+        raise
+
 
 def run(folder):
     if os.getuid()==0 or not os.environ.get("DISPLAY"):
-        raise Stop("Use an ordinary desktop terminal with X11 or Xwayland. Do not sudo the script.")
+        raise Incomplete("Use an ordinary desktop terminal with X11 or Xwayland. Do not sudo the script.")
     for tool in ("sudo","journalctl","stdbuf","glxgears"):
         if not shutil.which(tool):
-            raise Stop("Missing program: "+tool)
+            raise Incomplete("Missing program: "+tool)
     devices = [p for p in Path("/sys/bus/pci/devices").glob("*")
                if read(p/"vendor") == "0x10de" and (p/"driver").resolve().name == "nouveau"]
     if len(devices) != 1:
-        raise Stop("Expected one NVIDIA GPU bound to nouveau.")
+        raise Incomplete("Expected one NVIDIA GPU bound to nouveau.")
     gpu=devices[0]
     port=gpu.resolve().parent.name
     boot=uuid.UUID(read(BOOT)).hex
@@ -126,22 +154,25 @@ def run(folder):
     log=journal(folder,boot,gpu.name,port)
     for k,v in CONFIG.items():
         if params.get(k)!=v:
-            raise Stop(f"Expected {k}={v}, got {params.get(k)}. Check the test image and its boot options.")
+            raise Incomplete(f"Expected {k}={v}, got {params.get(k)}. Check the test image and its boot options.")
     if BUILD not in log or PROFILE not in log:
-        raise Stop("Test build or DDR3 profile not detected. Please send the log without switching clocks.")
+        raise Incomplete("Test build or DDR3 profile not detected. Please send the log without switching clocks.")
     card, = [p for p in (gpu/"drm").glob("card*") if re.fullmatch("card[0-9]+",p.name)]
     minor=int(read(card/"dev").split(":")[1])
     state=Path("/sys/kernel/debug/dri")/str(minor)/"pstate"
     prime="pci-"+re.sub(r"[:.]","_",gpu.name)
     offset=len(log)
-    auto=False
+    def check_timeouts():
+        if read(PARAM/"lab_perf_timeouts") != params.get("lab_perf_timeouts"):
+            raise Stop("PMU load query timeout.")
     def snapshot():
         check_ac()
+        check_timeouts()
         if gears.poll() is not None:
             raise Stop("glxgears exited.")
         latest=journal(folder,boot,gpu.name,port)
         if not latest.startswith(log):
-            raise Stop("Journal rotated during test.")
+            raise Incomplete("Journal rotated during test.")
         check_fault(latest[offset:])
         readings=" ".join(f"{key}={read(PARAM/('lab_'+key))}" for key in
                           ("perf_gr","perf_vid","perf_samples","perf_timeouts","gov_temp"))
@@ -153,18 +184,14 @@ def run(folder):
         note(folder,validate_state(raw, level, table))
     def frames():
         return len(re.findall(r"\b[1-9]\d* frames in [\d.]+ seconds",read(folder/"gears.log")))
-    def governor(value):
-        root("tee",PARAM/"lab_gov",data=str(value)+"\n")
-        if read(PARAM/"lab_gov")!=str(value):
-            raise Stop("Governor setting did not take effect.")
-    with (folder/"gears.log").open("w") as out:
+    with manual_start(folder), (folder/"gears.log").open("w") as out:
         gears=sp.Popen(["stdbuf","-oL","-eL","glxgears","-info"],stdout=out,stderr=out,
                        env={**os.environ,"DRI_PRIME":prime,"LC_ALL":"C","vblank_mode":"0"})
         try:
             time.sleep(7)
             log=snapshot()
             if not re.search(r"GL_RENDERER\s*=.*(?:NVCF|GF116|555M)",read(folder/"gears.log"),re.I) or not frames():
-                raise Stop("Could not verify rendering and frame progress on the GF116.")
+                raise Incomplete("Could not verify rendering and frame progress on the GF116.")
             initial=root("cat",state)
             save(folder/"clocks.log","initial\n"+initial)
             table=levels(initial)
@@ -194,7 +221,6 @@ def run(folder):
             log=snapshot()
             start=len(log)
             note(folder,"Enabling the governor and resuming rendering.")
-            auto=True
             governor(2)
             n=frames()
             gears.send_signal(signal.SIGCONT)
@@ -212,7 +238,7 @@ def run(folder):
                         start=len(log)
                         break
                 else:
-                    raise Stop(f"Automatic {level} not observed. Load or idle time may have been insufficient.")
+                    raise Incomplete(f"Automatic {level} not observed. Load or idle time may have been insufficient.")
                 if level=="0f":
                     time.sleep(7)
                     log=snapshot()
@@ -224,14 +250,7 @@ def run(folder):
             time.sleep(5)
             log=snapshot()
             clocks("03")
-            governor(0)
-            auto=False
         finally:
-            if auto:
-                try:
-                    governor(0)
-                except (Stop,OSError,sp.SubprocessError) as e:
-                    note(folder,f"Unable to stop governor: {e}. Reboot to the stock image.")
             if gears.poll() is None:
                 gears.terminate()
                 gears.send_signal(signal.SIGCONT)
@@ -242,8 +261,17 @@ def run(folder):
                     gears.wait()
             time.sleep(2)
             final=journal(folder,boot,gpu.name,port)
+        if not final.startswith(log):
+            raise Incomplete("Journal rotated during teardown.")
         check_fault(final[offset:])
-        note(folder,"PASS. Manual and automatic core + DDR3 cycles verified. Governor returned to 0.")
+        check_ac()
+        check_timeouts()
+        for key,value in {**CONFIG, "lab_gov":"2"}.items():
+            if read(PARAM/key)!=value:
+                raise Stop(f"Unexpected final setting for {key}.")
+        note(folder,"PASS. Automatic core + DDR3 reclocking remains enabled for this boot (lab_gov=2).")
+        note(folder,"Boot options for everyday testing (boot configuration unchanged):")
+        note(folder,BOOT_OPTIONS)
 
 def pack(folder):
     archive=folder.with_name(folder.name+".tar.gz")
@@ -270,13 +298,22 @@ def main():
         else:
             note(folder,"Run directory: "+str(folder))
             run(folder)
-    except (Stop,ValueError,OSError,sp.SubprocessError,KeyboardInterrupt) as exc:
-        note(folder,f"STOP: {exc or 'interrupted'}. Do not retry. Reboot to the stock image.")
+    except (Incomplete,KeyboardInterrupt) as exc:
+        note(folder,f"INCOMPLETE: {exc or 'interrupted'}. Please send the partial archive.")
+        return 2
+    except (Stop,ValueError,OSError,sp.SubprocessError) as exc:
+        note(folder,f"FAIL: {exc}. Do not retry. Reboot to the stock image.")
         return 1
     finally:
         pack(folder)
     return 0
 
 
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
+
+
 if __name__=="__main__":
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupted)
     sys.exit(main())

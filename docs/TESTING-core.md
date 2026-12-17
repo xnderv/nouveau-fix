@@ -66,6 +66,28 @@ The journal records the path used for each transition:
 | `LAB g5 auto` with `memory now` | A generated GDDR5 step completed |
 | Generator detected, zero completed steps | Report the boot log even if the memory clock stayed fixed |
 
+## Optional full cycle
+
+If you want to test the full sequence, first enable the memory path for your board as described
+above. Run `bash lab/tester-check.sh` from the checkout in a desktop terminal. The test needs
+Python 3, sudo, journalctl, coreutils and glxgears. Save your work. The script exercises all
+levels, runs 50 high/low cycles, then checks rendering, an automatic rise under load and a
+return to idle. Add `sleep` only if you also want to test system suspend and resume.
+
+| Result | Governor after the test |
+|---|---|
+| PASS | Automatic core and memory control stays on for this boot (`lab_gov=2`). |
+| FAIL | The script attempts to disable the governor (`lab_gov=0`). Check the final value and return to the stock boot entry. |
+| INCOMPLETE | A skipped load, missing evidence or an interruption restores the initial governor setting. |
+
+A full pass requires matching core and memory clocks and successful memory and governor
+messages from the load and idle phases. A diagnostic run with core or memory switching
+disabled restores the original governor setting. The script never enables a different
+memory path. It prints boot options for the tested mode on PASS and leaves the bootloader
+untouched. To keep testing after a reboot, use those options with the same lab build and
+keep a stock boot entry available. After a lockup, `bash lab/tester-check.sh after-hang`
+collects the previous boot journal without switching clocks.
+
 ## What to send
 
 On GDDR5, run `bash lab/tester-gddr5-report.sh` and attach the archive it prints. For DDR3 or unknown memory, save the

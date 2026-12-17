@@ -14,7 +14,8 @@ sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF116 DDR3|LAB GF119 D
 ## First GF116 DDR3 run
 
 Use the regular `main` branch. The first target is the Dell XPS L702X with the GeForce GT 555M.
-The core-only cycle passed on that laptop. **Generated memory switching still needs a hardware test.**
+The GT 555M in that laptop passed two manual and automatic core + DDR3 runs on one boot.
+These instructions cover the first test on another board with the same memory layout.
 Save work and keep your normal boot entry available. A graphics hang can require a forced reboot.
 
 1. Update your checkout with `git pull --ff-only` on `main` and run `bash lab/tester-build.sh`.
@@ -32,11 +33,20 @@ Save work and keep your normal boot entry available. A graphics hang can require
    profile, renderer, frame progress, kernel messages, PLL results and actual clocks at each step.
 4. The helper requests `07 → 0f → 07 → 03 → 0f → 07 → 03`. On success it enables the governor,
    resumes rendering, checks for a direct rise to `0f` and then pauses rendering while waiting for
-   `07 → 03`. It returns the governor to off when done. On this Dell the expected core/memory pairs are
-   50/135, 202/324 and 590/902 MHz. The high memory target is nominally 900 MHz.
-5. On **PASS**, send the printed `gf116-run-….tar.gz` and tell us how the desktop felt after returning to 03.
-   On **STOP**, a frozen window or visible corruption, interrupt once if needed, save the partial archive
-   and report the last visible step. No retry needed. Return to your usual boot entry.
+   `07 → 03`. On this Dell the expected core/memory pairs are 50/135, 202/324 and 590/902 MHz.
+   The high memory target is nominally 900 MHz.
+5. On **PASS**, the governor stays on for the current boot. Send the printed `gf116-run-….tar.gz`
+   and use the desktop normally. Tell us if it still feels sluggish after idle. There is no need to
+   repeat the helper. For everyday testing on the same build, use the printed boot options below.
+   The script does not change your bootloader.
+
+   ```text
+   nouveau.lab_core=1 nouveau.lab_mem=1 nouveau.lab_mem_gen=1 nouveau.lab_gov=2 nouveau.lab_gov_nv=1
+   ```
+
+On **FAIL** or **INCOMPLETE**, the helper attempts to return to its initial manual mode.
+Send the partial archive and the last visible step. If the screen freezes or shows corruption,
+interrupt once if possible and return to your usual boot entry. No retry needed.
 
 If the system locked up, boot the stock image and run the following command using the actual directory
 printed at startup. Recovery reads the saved boot journal without switching clocks.
