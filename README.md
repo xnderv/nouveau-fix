@@ -4,32 +4,47 @@ Is your GeForce or Quadro stuck at boot clocks with Nouveau? Low GPU and memory 
 This experimental Nouveau driver adjusts core and memory clocks with GPU load on supported boards. It generates
 DDR3 and GDDR5 memory-switching scripts using the card's own VBIOS and register state.
 
-Both generators have run on real hardware. We need testers with more Fermi cards. Try the build with your usual games
-and applications and send us a kernel log. A clean run helps us confirm another board.
+**Automatic core and memory reclocking works on tested Fermi boards.** Eight board configurations have
+executed generated memory transitions, four with DDR3 and four with GDDR5. Some runs used manual requests
+or a diagnostic build. Generated execution is opt-in. A new board can hang during a transition.
 
 **[Try it on your card](docs/TESTING-core.md)** · **[See tested cards](#tested-cards)** · **[Report your result](https://github.com/xnderv/nouveau-fix/issues/new?template=hardware-report.md)**
 
 ## Tested cards
 
-Results as of 15 December 2026. **Generated** means the driver built and ran the memory script on the card.
-**Replay** means the driver changed the memory clock using a script previously recorded on that board.
+17 December 2026 · [Hardware evidence, open questions and comparison with upstream Nouveau](docs/fermi-results.md)
 
-| Card | Chip and memory | Core reclocking | Memory reclocking |
+### Generated memory transitions on hardware
+
+The driver built the memory script from the VBIOS and live registers on each of these boards.
+Each row describes a particular test. Other boards sold under the same name can use different hardware.
+
+| Card | Chip and memory | Test | Observed result |
 |---|---|---|---|
-| GeForce GTX 560 Ti (Gigabyte) | GF114, GDDR5 | Automatic under load | Generated. 940 switches overnight and 42 more with HDMI active |
-| Quadro 600 (HP) | GF108, DDR3 | Automatic under load | Generated. 507 switches across all three levels, including module reload and suspend/resume |
-| GeForce GT 630M (Medion laptop) | GF108, DDR3 | Working | Generated. Direct transitions, module reload at the top level and suspend/resume passed. [Tester report](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7268728130) |
-| GeForce GTS 450 (Gigabyte) | GF106, GDDR5 | Automatic under load (07/0f) | Generated. 103 switches from 324 to 1804 MHz and 103 returns in 3 h 52 min under X11 at 1080p. An earlier replay test covered three levels. [Tester report](https://github.com/xnderv/nouveau-fix/issues/1#issuecomment-7671292049) |
-| GeForce GT 630 (ASUS) | GF108, DDR3 | Working | Replay. 71 switches in three hours of use and games. A display glitch remains with two monitors |
-| GeForce GT 730 4 GB | GF108, DDR3 | Working | Driver identified the two memory levels. Memory stayed at boot clock in the reported run. [Tester report](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7253504533) |
-| NVS 315 | GF119 | Working | Untested |
-| GeForce 610M (ASUS K53SD) | GF119, DDR3 | Some transitions failed and the GPU temporarily disappeared from the bus | Stayed at 405 MHz in the previous build. The new single-controller generator is available for testing. [Tester report](https://github.com/xnderv/nouveau-fix/issues/5) |
-| NVS 5200M (Dell) | GF108, GDDR5 | Awaiting a run | Recording available |
-| GeForce GT 555M (Dell XPS L702X) | GF116M, DDR3 | Core-only cycle passed at 50, 202 and 590 MHz | Three-partition generator matched all 18 NVIDIA scripts offline. First live memory test pending. [Test instructions](docs/TESTING-memory-ddr3.md#first-gf116-ddr3-run) |
-| GeForce GTX 550 Ti (Palit) | GF116, GDDR5 | Five clean transitions in a core-only run | GPU fault after a replayed switch from 324 to 2052 MHz. Generated execution unverified. [Tester report](https://github.com/xnderv/nouveau-fix/issues/7) |
+| GeForce GTX 560 Ti (Gigabyte) | GF114, GDDR5 | Automatic | [940 switches overnight and 42 more with HDMI active](docs/tests.md) |
+| GeForce GTS 450 (Gigabyte) | GF106, GDDR5 | Automatic, 07 and 0f | [103 raises and 103 returns](https://github.com/xnderv/nouveau-fix/issues/1#issuecomment-7671292049) between 324 and 1804 MHz in 3 h 52 min under X11 at 1080p |
+| Quadro 3000M (HP EliteBook 8760w) | GF104, 2 GiB GDDR5 | Manual | [15 memory steps](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7646425833), from 135 to 1247.4 MHz and back. Everyday automatic use still needs confirmation |
+| GeForce GTX 550 Ti (Palit) | GF116, GDDR5 | Automatic, diagnostic build | [15 switches](https://github.com/xnderv/nouveau-fix/issues/7#issuecomment-7778586332) including six 324 → 135 MHz descents. [General fix in main](docs/gddr5-mr0.md) checked offline on the first descent |
+| Quadro 600 (HP) | GF108, DDR3 | Automatic | [507 switches across all three levels](docs/TESTING-memory-ddr3.md#gf108-results), including module reload and suspend/resume tests |
+| GeForce GT 630M (Medion) | GF108, DDR3 | Manual and automatic | [Direct transitions, governor run, suspend/resume at 135 and 896 MHz and module reload at the top level](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7755144364) |
+| GeForce GT 730 (three memory levels) | GF108, 4 GiB DDR3 | Automatic after enabling generation at runtime | [18 successful readbacks](docs/fermi-results.md#geforce-gt-730) at 135, 324 and 499.5 MHz. Startup and longer use still under observation |
+| GeForce GT 555M (Dell XPS L702X) | GF116M, 3 GiB DDR3 | Manual and automatic | [20 of 20 readbacks matched](docs/fermi-results.md#geforce-gt-555m) across two runs on one boot. Three active memory partitions |
 
-We also need reports for GF100, GF104 and GF110. GF117 lacks an automatic governor in this build because Nouveau
-does not run its power-management controller.
+### Other hardware reports
+
+**Replay** uses a script previously recorded on that board. A recording alone does not demonstrate a Nouveau transition.
+
+| Card | Chip and memory | Observed result |
+|---|---|---|
+| GeForce GT 630 (ASUS) | GF108, DDR3 | Working core and 71 replay switches in three hours of use and games. A display glitch remains with two monitors |
+| GeForce GT 730 (two memory levels) | GF108, 4 GiB DDR3 | [Separate board report](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7253504533). Core changed, memory stayed at boot clock |
+| NVS 315 | GF119 | Core working. Memory untested |
+| GeForce 610M (ASUS K53SD) | GF119, DDR3 | [Three core round trips](https://github.com/xnderv/nouveau-fix/issues/5#issuecomment-7690530821) between 270 and 850 MHz with memory fixed at 405 MHz. Earlier GPU dropout remains unexplained. Combined test pending |
+| NVS 5200M (Dell) | GF108, GDDR5 | NVIDIA recording available. Nouveau run pending |
+
+**Most useful next reports** include GF100 and GF110, another three-partition DDR3 board, single-controller
+GF119 DDR3 and a longer automatic run on GF104. GF117 lacks an automatic governor in this build because
+Nouveau does not start the PMU on that chip.
 
 ## Try it
 
@@ -38,9 +53,10 @@ kernel, check which clocks changed, collect a log or return to your distribution
 The default build compares generated scripts where a recorded transition is available. Memory can stay at boot
 clock on a new board. The guide explains when to enable generated execution for everyday use.
 
-## Status (15 Dec 2026)
+## Status (17 Dec 2026)
 
-- Three-partition GF116 DDR3 boards can try generated memory switching from the regular tester build. [Coverage and limitations](docs/gf116-ddr3-generator.md)
+- Three-partition GF116 DDR3 passed manual and automatic tests on the GT 555M. [Coverage and limitations](docs/gf116-ddr3-generator.md)
+- After a verified full pass the current tester helpers leave automatic control enabled for this boot. [Pass criteria and exceptions](docs/TESTING-core.md)
 - Single-controller GF119 DDR3 boards can now run generated memory transitions. Five NVIDIA traces cover 405 MHz and raises to 500, 600, 800 or 900 MHz. The first live Nouveau results are pending. [GF119 tester instructions](docs/TESTING-memory-ddr3.md#first-gf119-run)
 - The governor runs inside the driver. Core clocks, dividers, PLL settings and voltages come from the VBIOS.
   We checked clock-route selection against [473 Fermi VBIOS images](docs/2026-11-21/vbios-hit.md).

@@ -13,8 +13,8 @@ sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF116 DDR3|LAB GF119 D
 
 ## First GF116 DDR3 run
 
-Use the regular `main` branch. The first target is the Dell XPS L702X with the GeForce GT 555M.
-The GT 555M in that laptop passed two manual and automatic core + DDR3 runs on one boot.
+Use the regular `main` branch. The [Dell XPS L702X with a GT 555M](fermi-results.md#geforce-gt-555m)
+passed two manual and automatic core + DDR3 runs on one boot.
 These instructions cover the first test on another board with the same memory layout.
 Save work and keep your normal boot entry available. A graphics hang can require a forced reboot.
 
@@ -96,9 +96,12 @@ reports. The earlier K53SD GPU loss during a core raise is tracked separately. [
 
 ## GF108 results
 
-The Quadro 600 completed 507 generated memory switches across its three levels. The Medion GT 630M also
-passed direct transitions, module reload and suspend/resume. The offline C check reproduces 35 of 37 distinct
-recorded GF108 scripts, including four with differences confined to PLL status bits. [GT 630M hardware report](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7268728130)
+The Quadro 600 completed 507 generated memory switches across its three levels. The
+[Medion GT 630M](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7755144364)
+passed direct transitions, module reload and suspend/resume. A three-level
+[GT 730](fermi-results.md#geforce-gt-730) produced 18 matching readbacks.
+The offline C check reproduces all 42 distinct recorded GF108 scripts in the bundled
+set, including five with differences confined to PLL status bits.
 
 ## DDR3 memory modes
 

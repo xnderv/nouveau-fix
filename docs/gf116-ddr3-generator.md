@@ -1,6 +1,10 @@
 # GF116 DDR3 generation and trace coverage
 
-15 December 2026. All evidence below comes from existing recordings and their accompanying VBIOS images.
+**Hardware update, 17 December 2026.** A Dell XPS L702X with a GT 555M completed two runs under
+Nouveau on the same boot. All 14 manual and six automatic memory readbacks matched their targets.
+[Run details and limits](fermi-results.md#geforce-gt-555m) · [Test another board](TESTING-memory-ddr3.md#first-gf116-ddr3-run)
+
+The offline analysis below uses NVIDIA recordings and their accompanying VBIOS images as of 15 December 2026.
 No code from another reclocking project was used.
 
 ## What selects the path
@@ -98,4 +102,4 @@ images and are excluded from the count. The GF119 recordings have no 324 MHz lev
 Run `bash lab/memgen-ddr3-ctest.sh` to check the GF108 baseline and the five distinct GF116
 transitions. The GF116 cases contain the per-level inputs, PLL limits, relevant registers and expected
 PMU words and host memory blocks. The fixture flag records the evaluated VBIOS condition.
-Checking the raw condition itself requires the corresponding ROM. [First hardware run](TESTING-memory-ddr3.md#first-gf116-ddr3-run).
+Checking the raw condition itself requires the corresponding ROM.
