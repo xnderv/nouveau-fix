@@ -1,17 +1,32 @@
-# Test machine boot (since 22.11.2026: lab/safeboot.sh)
+# Return to the distribution driver
 
-- **Default: our module, with a boot guard** (`bash lab/safeboot.sh default-lab`, 22.11). Before booting the LAB line GRUB sets
-  `lab_pending=1` in its environment; a service (`nouveau-lab-ok`) clears it 2 minutes after a successful start. If GRUB finds
-  the mark still set — the last LAB boot hung — it boots the first menu line (the newest kernel with the distribution's
-  nouveau, SSH up), turns the LAB default off (`lab_default=0`) and records `lab_fell_back=1`, so a broken module never loops.
-  Back to LAB: `safeboot.sh default-lab`; plain safe default: `safeboot.sh default-safe`. Checked 22.11: LAB boot confirmed,
-  a simulated hang fell back, LAB restored.
-- **The first menu line is always safe:** the newest kernel with the distribution's own nouveau. Our module is not in the
-  normal initramfs and not in /lib/modules. Kernels update the usual way (apt).
-- **Our module is in its own image** `/boot/initrd.img-<kernel>.lab` and its own menu line
-  "Ubuntu - LAB nouveau (<kernel>)". `bash lab/safeboot.sh lab` boots it once even when the default is safe. If it hangs: Reset or the smart plug, and the machine is back to the safe default.
-- **New build or new kernel:** build the module (on the laptop — about 4–5× faster), copy the `.ko`, then
-  `bash lab/safeboot.sh install MODULE.ko KERNEL` (two images by dracut, 2–4 min), then `bash lab/safeboot.sh lab`.
-- `bash lab/safeboot.sh status` — what runs now, what boots by default and next time, which kernels have a `.lab` image.
+The [tester installer](../lab/tester-build.sh) adds a separate module for the running kernel
+and updates its boot image. It **does not set up automatic rollback**. Before installing,
+keep a working kernel without the tester module or another way to reach a shell.
 
-The [retired boot setup](https://github.com/xnderv/nouveau-fix/tree/0aed03ec3ac883e4e0b3881f77688dd000ca4394/archive) records the October and November configurations.
+## If you can reach a terminal
+
+Run these commands from the checkout on the **kernel where you installed the module**.
+
+```bash
+uname -r
+bash lab/tester-build.sh remove
+```
+
+Check the output for boot image errors. If the script found no image tool, follow
+your distribution’s instructions to rebuild the initramfs for that kernel.
+Remove any tester-specific boot options you added. Reboot and check `modinfo -n nouveau`.
+The path should no longer contain `updates/nouveau-fix`.
+
+## If the screen goes black or the machine freezes
+
+1. Boot a known working kernel if available. Running `remove` there affects only that
+   kernel. Record which kernel needs recovery.
+2. To reach a shell on the affected kernel, edit that boot entry **for one boot**
+   and append [`module_blacklist=nouveau`](https://docs.kernel.org/admin-guide/kernel-parameters.html).
+   This prevents Nouveau from loading. Use a text console or an existing SSH connection
+   if the desktop is unavailable.
+3. Confirm `uname -r` and follow the removal steps above. If you cannot reach a shell,
+   use your distribution’s rescue environment.
+
+[Reporting a freeze](TESTING-core.md#what-to-send) · [Separate lab machine setup](https://github.com/xnderv/nouveau-fix/blob/a12456752a2d8bf97ee708aed5b50d795565692a/docs/boot-recovery.md)

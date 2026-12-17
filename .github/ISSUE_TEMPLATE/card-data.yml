@@ -6,9 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you! Run `bash tools/card-report.sh` (read-only, changes nothing). It prints a summary of your VBIOS tables
-        and saves an archive in your home folder. Paste the summary below. Send the archive itself as the README says,
-        **do not attach it here**: the VBIOS image belongs to NVIDIA and your card's vendor, so we never publish it.
+        Run `bash tools/card-report.sh` from the checkout. It requests sudo to read the VBIOS.
+        Paste only the summary below. If you choose to save the archive, send it privately to
+        **xnderv@yandex.com**. **Do not attach VBIOS images or raw traces to this issue.**
   - type: input
     id: board
     attributes:

@@ -1,8 +1,11 @@
 # Generated DDR3 reclocking on GF108, GF116 and GF119
 
+[GF108](#use-the-generator-with-the-automatic-governor) · [GF116](#first-gf116-ddr3-run) · [GF119](#first-gf119-run) · [Modes](#ddr3-memory-modes) · [Recovery](boot-recovery.md)
+
 The tester build uses your VBIOS timings, memory configuration and current registers to build each transition.
 It recognises one memory partition with two controllers on GF108, three active partitions on GF116
 and one partition with one controller on GF119. All three profiles use version 1.0 memory tables.
+Use a single display and save your work. A bad transition can freeze the machine.
 For GF116 DDR3 start with the [one-boot test](#first-gf116-ddr3-run). For other supported cards
 install the [tester build](TESTING-core.md#build-and-install) and reboot.
 Run this to see which configuration the driver recognised.
@@ -11,7 +14,42 @@ Run this to see which configuration the driver recognised.
 sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF116 DDR3|LAB GF119 DDR3|LAB gen:'
 ```
 
+## Use the generator with the automatic governor
+
+For GF116 and GF119 use the board-specific first-run instructions below.
+On GF108, check that the boot log recognizes the generator and that `lab_gov` reads `2`
+before enabling generated DDR3 scripts for this boot.
+
+```bash
+cat /sys/module/nouveau/parameters/lab_gov
+echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_gen
+```
+
+From the next level change, the driver builds scripts from live state and checks
+the resulting memory clock. Look for `LAB gen built ... memory at the target` in the
+journal. Keep automatic control on while you use the desktop, then let the card idle.
+[Send a session log](TESTING-core.md#what-to-send) and describe any artifacts.
+
+Use a temporary setting for the first run so a bad script cannot run at every boot.
+For issues after enabling the generator, see [recovery](boot-recovery.md).
+
+<details>
+<summary>Transition details for reviewers</summary>
+
+On GF119, transitions are direct once the 405 MHz PLL level is acquired. The driver
+writes the line registers `0x11x620/628/630` inside the script in both directions.
+A level missing from a recording can still be selected, such as 135 MHz on the Quadro 600.
+
+On the ASUS GT 630, 135 → 324 MHz goes through the highest PLL level. The direct
+divider-to-divider rise (`lab_mem_gen_updiv=1`) is an experiment without a matching
+recording for that route.
+
+</details>
+
 ## First GF116 DDR3 run
+
+<details>
+<summary>Three active partitions · manual cycle, governor and recovery</summary>
 
 Use the regular `main` branch. The [Dell XPS L702X with a GT 555M](fermi-results.md#geforce-gt-555m)
 passed two manual and automatic core + DDR3 runs on one boot.
@@ -63,7 +101,12 @@ The driver selects this path by GF116 memory topology and VBIOS tables. It requi
 two slices per partition, compatible dual PLLs and a 324 MHz PLL level. The helper covers three levels
 named 03, 07 and 0f. See the [trace comparison and limits](gf116-ddr3-generator.md).
 
+</details>
+
 ## First GF119 run
+
+<details>
+<summary>One memory controller · check 405 MHz and the first rise</summary>
 
 A supported board prints `LAB GF119 DDR3: one controller, dual PLL` and lists its VBIOS memory levels.
 On the ASUS K53SD GeForce 610M these are 405 and 800 MHz. If you previously used the core-only diagnostic kit,
@@ -94,9 +137,11 @@ The memory and host sequences were compared offline with five GF119 recordings. 
 display sequence. Operation under load, display behaviour and suspend/resume on GF119 are awaiting hardware
 reports. The earlier K53SD GPU loss during a core raise is tracked separately. [K53SD report](https://github.com/xnderv/nouveau-fix/issues/5)
 
+</details>
+
 ## GF108 results
 
-The Quadro 600 completed 507 generated memory switches across its three levels. The
+The [Quadro 600](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7199218693) completed 507 generated memory switches across three levels. The
 [Medion GT 630M](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7755144364)
 passed direct transitions, module reload and suspend/resume. A three-level
 [GT 730](fermi-results.md#geforce-gt-730) produced 18 matching readbacks.
@@ -107,16 +152,18 @@ set, including five with differences confined to PLL status bits.
 
 | Value | What happens at a memory transition |
 |---|---|
-| **2** (default) | The script is built and printed to the kernel log. The switch itself is done by the recorded scripts of your board, exactly as in the previous build. A board with no recording: memory stays where it is. |
-| **1** | The built script runs. |
+| **2** (default) | Build and log a candidate. Only an enabled recorded path can switch memory. |
+| **1** | Execute the generated script. |
 | **0** | Recorded scripts only, nothing is built. |
 
-It can be changed at run time: `echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_gen`. One exception: after a
-built script has run, going back to the recorded scripts (0 or 2) needs a module reload or a reboot.
-Explicit generation works without a recording. The separate `lab_mem_new=1` setting opts into replay of an
-untested recording. Changes take effect at the next level change.
+Explicit generation works without a recording. Once a generated DDR3 script has run,
+returning to replay requires reloading the module or rebooting. The separate
+`lab_mem_new=1` option enables untested replay. Changes take effect at the next level change.
 
 ## Compare generated scripts
+
+<details>
+<summary>Optional comparison against the recorded path</summary>
 
 Install the [tester build](TESTING-core.md) and use a single monitor. With the default `lab_mem_gen=2` the memory is switched as before, and each distinct script the driver
 would have built is printed once. Then:
@@ -135,33 +182,4 @@ them at run time. The [session log](TESTING-core.md#what-to-send) includes the d
 This step tells us whether the driver reads your VBIOS tables and the register state the way the offline check assumes.
 On a board without a recording, the boot log shows whether the generator recognises the configuration.
 
-## Use the generator with the automatic governor
-
-If the boot log says DDR3 scripts can be built, check that the core governor is set to `2`, then enable generated DDR3 scripts for this boot.
-
-```bash
-cat /sys/module/nouveau/parameters/lab_gov
-echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_gen
-```
-
-From the next level change the built scripts run. What differs from the recorded path:
-
-- after GF119 has acquired its 405 MHz PLL level, subsequent switches between recorded frequencies are direct;
-- the state comes from the registers each time: module reload at any level and suspend/resume are exactly what we would
-  like to see tested here;
-- the line registers `0x11x620/628/630` are written inside the script, in both directions, where NVIDIA has them;
-- a level your board's recording lacks becomes reachable (135 MHz on the Quadro 600);
-- after each script the driver checks on the registers that the memory clock is where the script should have left it,
-  and logs `LAB gen ...: memory at the target` or an error.
-
-For everyday testing, leave the core governor enabled, run your usual applications and collect the session log. A wrong script can corrupt the picture, hang the GPU or freeze the machine,
-as any memory experiment so far. Save your work, keep a second way in (SSH) or be ready to press Reset, and see
-[boot-recovery.md](boot-recovery.md). Please do not put `lab_mem_gen=1` into `/etc/modprobe.d` yet: set it by hand after
-boot, so that a bad script cannot run at every start.
-
-**One kind of transition has no recording behind it:** from one divider-clocked level up to another (it needs two memory
-levels on the divider; of the boards we know only the ASUS GT 630 has that, 135 -> 324 MHz). By default the driver goes
-through the highest PLL level there, in two steps of recorded kinds: the route the recorded plan of that board took.
-`lab_mem_gen_updiv=1` allows the direct step instead; treat it as a separate experiment.
-
-Attach the [session log](TESTING-core.md#what-to-send) and describe what you ran and what you saw.
+</details>

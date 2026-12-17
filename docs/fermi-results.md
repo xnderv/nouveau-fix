@@ -1,17 +1,95 @@
-# Automatic reclocking on NVIDIA Fermi
+# Fermi reclocking results
 
-17 December 2026 · [Board results](../README.md#tested-cards) · [Test instructions](TESTING-core.md) · [Report a board](https://github.com/xnderv/nouveau-fix/issues/new?template=hardware-report.md)
+17 December 2026 · [Test a card](TESTING-core.md) · [Run the offline checks](README.md#run-the-generators-without-a-gpu) · [Compare upstream](#what-upstream-already-provides)
 
-On tested boards, Nouveau with these patches raises core and memory clocks under load and
-lowers them at idle. The PMU samples graphics/copy and video activity. The kernel governor uses the
-higher load to select a performance level. The driver programs the associated clocks and voltage and builds the
-memory script from the VBIOS and live registers. The PMU executes the time-critical memory
-sequence. A single level request can require several steps.
+## Generated memory transitions
 
-Eight configurations have executed generated scripts on hardware across GF104, GF106, GF108,
-GF114 and GF116, including the mobile GF116M. The count includes manual and diagnostic runs.
-It excludes replay-only results, NVIDIA recordings, VBIOS checks and core-only tests.
-A test covers the reported board, build, display setup and transitions.
+The driver generated and executed memory scripts on **eight board configurations**.
+Each row covers the listed build and test. A clock readback alone cannot establish
+display stability or long-term reliability.
+
+| Board | GPU and memory | Mode | Observed on hardware |
+|---|---|---|---|
+| Gigabyte GTX 560 Ti | GF114 GDDR5 | Automatic | [940 switches overnight, then 42 with HDMI active](https://github.com/xnderv/nouveau-fix/blob/a12456752a2d8bf97ee708aed5b50d795565692a/docs/tests.md?plain=1#L62-L63) |
+| Gigabyte GTS 450 | GF106 GDDR5 | Automatic, 07 and 0f | [103 rises and 103 returns](https://github.com/xnderv/nouveau-fix/issues/1#issuecomment-7671292049) between 324 and 1804 MHz in 3 h 52 min |
+| Quadro 3000M, HP EliteBook 8760w | GF104 GDDR5, 2 GiB | Manual | [15 steps](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7646425833) from 135 to 1247.4 MHz and back |
+| Palit GTX 550 Ti | GF116 GDDR5 | Automatic, diagnostic build | [15 switches](#geforce-gtx-550-ti) including six descents to 135 MHz |
+| HP Quadro 600 | GF108 DDR3 | Manual and automatic | [507 switches](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7199218693) across three levels, including reload and suspend tests |
+| Medion GT 630M | GF108 DDR3 | Manual and automatic | [Direct switches, suspend/resume and module reload](https://github.com/xnderv/nouveau-fix/issues/6#issuecomment-7755144364) |
+| GT 730, three levels | GF108 DDR3, 4 GiB | Automatic, enabled at runtime | [18 matching readbacks](#geforce-gt-730) at 135, 324 and 499.5 MHz |
+| GT 555M, Dell XPS L702X | GF116M DDR3, 3 GiB | Manual and automatic | [20 matching readbacks](#geforce-gt-555m) on one boot, three partitions |
+
+<details>
+<summary>Other reports · core only, recorded scripts or pending tests</summary>
+
+Replay runs a previously recorded script. These boards are outside the count above.
+
+| Board | What we know |
+|---|---|
+| ASUS GT 630, GF108 DDR3 | Core changes and 71 replay switches in three hours. [Two displays can glitch](2026-11-26/two-monitors.md). |
+| GT 730, GF108 DDR3, two levels | [Core changed](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7253504533). Memory stayed at boot clock. |
+| NVS 315, GF119 | Core changed. Memory untested. |
+| ASUS K53SD GeForce 610M, GF119 DDR3 | [Three core round trips](https://github.com/xnderv/nouveau-fix/issues/5#issuecomment-7690530821) between 270 and 850 MHz with memory at 405 MHz. Earlier GPU loss remains unexplained. |
+| Dell NVS 5200M, GF108 GDDR5 | NVIDIA recording available. Nouveau run pending. |
+
+</details>
+
+## Offline checks
+
+The [bundled tests](README.md#run-the-generators-without-a-gpu) compare the C generators
+with data used during development. These are regression checks. They cannot verify
+physical PLL lock, display behavior or governor decisions.
+
+| Comparison | Result |
+|---|---|
+| GF108 DDR3 vs six NVIDIA captures | 37 of 42 distinct scripts match exactly. Five more match after masking PLL status. |
+| [GF116 DDR3](gf116-ddr3-generator.md) vs one capture | 5/5 distinct cases match the PMU buffers and host memory writes. |
+| GDDR5 vs our reference model | 229/229 cases across 26 board configurations. |
+| GDDR5 vs 135 newer NVIDIA scripts | 127 exact, three PLL status differences, five structural differences on GF100. |
+| GDDR5 vs 94 older scripts | Different write order. None match word for word. |
+
+Two separate archive studies used additional data. The [GF119 DDR3 study](gf119-ddr3-generator.md)
+matched 22/22 runtime transitions and 4/5 initial scripts. On older GDDR5 scripts the
+[Python model](../lab/memgen-gddr5.py) matched observable final register values in 92/94 cases.
+Both remaining cases were GF100. Script format alone cannot identify an exact driver version.
+
+## Recent hardware results
+
+### Quadro 600
+
+In one [glmark2 comparison](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7170675720),
+the score went from 749 at boot clocks to 754 with just the core raised and 1498 with
+both clocks raised. This test used replay. The [later generator test](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7199218693)
+found similar performance for generated and recorded scripts, with lower absolute scores.
+
+### GeForce GT 555M
+
+On Fedora with kernel 7.3.8, AC power, [build d084647](https://github.com/xnderv/nouveau-fix/commit/d084647),
+two logs from one boot showed the same response to load. We counted overlapping events once.
+The [earlier report](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7673097352) used another build.
+
+| Phase | Level | Core / memory, MHz |
+|---|---|---|
+| Idle | 03 | 50 / 135 |
+| Under load | 0f | 590 / 902 |
+| Returning to idle | 07 | 202 / 324 |
+| Idle again | 03 | 50 / 135 |
+
+Each run included seven manual requests and three automatic transitions.
+All ten memory readbacks matched in each run. The nominal 900 MHz setting produced 902.045 MHz. Longer desktop use with the [updated helper](https://github.com/xnderv/nouveau-fix/commit/3404e04) remains to be checked.
+
+### GeForce GT 730
+
+The [WR=11 build](https://github.com/xnderv/nouveau-fix/commit/8c2caed) reached 135 MHz four times,
+324 MHz eight times and 499.5 MHz six times on the three-level board.
+The tester enabled generation during the session. Startup and an earlier black screen remain unresolved.
+
+### GeForce GTX 550 Ti
+
+The [diagnostic build](https://github.com/xnderv/nouveau-fix/issues/7#issuecomment-7778586332)
+completed the previously failing 324 → 135 MHz descent. Offline, the [general MR0 fix](gddr5-mr0.md)
+reproduced all 205 words of that first descent. A hardware run of the general fix is still useful.
+The tester also [saw the terrain artifact on stock Nouveau](https://github.com/xnderv/nouveau-fix/issues/7#issuecomment-7792207213).
 
 ## What upstream already provides
 
@@ -25,6 +103,9 @@ The table covers discrete GPUs. Hardware results on this page are for Fermi.
 | Change dedicated memory clocks | No enabled end-to-end pstate path | DDR3 and GDDR5 via GK104 RAM code | GM107 RAM code reuses GK104 calculation and programming | Opt-in DDR3 and GDDR5 generators on supported layouts |
 | Select levels from measured workload | No | No discrete load governor found | No discrete load governor found | PMU samples the workload, kernel selects the level |
 
+<details>
+<summary>Kernel source references</summary>
+
 The [device table](https://gitlab.freedesktop.org/drm/misc/kernel/-/blob/3e35b724b6b352cc8c251014306ed73a968f38f4/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c#L1534) connects each chip to the relevant subdevices.
 Compare the [GF100](https://gitlab.freedesktop.org/drm/misc/kernel/-/blob/3e35b724b6b352cc8c251014306ed73a968f38f4/drivers/gpu/drm/nouveau/nvkm/subdev/clk/gf100.c#L480) and [GK104](https://gitlab.freedesktop.org/drm/misc/kernel/-/blob/3e35b724b6b352cc8c251014306ed73a968f38f4/drivers/gpu/drm/nouveau/nvkm/subdev/clk/gk104.c#L516)
 clock constructors, [GK104 memory programming](https://gitlab.freedesktop.org/drm/misc/kernel/-/blob/3e35b724b6b352cc8c251014306ed73a968f38f4/drivers/gpu/drm/nouveau/nvkm/subdev/fb/ramgk104.c#L1093) and
@@ -36,89 +117,14 @@ must update that target. The caller of `nvkm_clk_astate()` in this tree is
 [GK20A on Tegra K1](https://gitlab.freedesktop.org/drm/misc/kernel/-/blob/3e35b724b6b352cc8c251014306ed73a968f38f4/drivers/gpu/drm/nouveau/nvkm/subdev/pmu/gk20a.c#L55), which [samples utilization](https://gitlab.freedesktop.org/drm/misc/kernel/-/blob/3e35b724b6b352cc8c251014306ed73a968f38f4/drivers/gpu/drm/nouveau/nvkm/subdev/pmu/gk20a.c#L135).
 That integrated GPU uses system memory. A discrete board also needs a safe VRAM transition.
 
-On Fermi the tester build defaults to `lab_gov=2` for the core. Both memory generators default to
-comparison mode. To run generated transitions follow the board-specific
-[DDR3](TESTING-memory-ddr3.md) or [GDDR5](TESTING-memory-gddr5.md) instructions.
-The execution settings are `lab_mem_gen=1` for DDR3 and `lab_mem_g5=4` for GDDR5.
-No prior proprietary-driver recording from the board is required to run a supported generator.
-
-The three implementation patches cover [clock and voltage control](../lab/0002-LAB-fermi-reclock-instrumented-v7.3.patch),
-[PMU sampling and the kernel governor](../patches/0004-LAB-pmu-perf-load.patch) and
-[memory reclocking](../lab/0007-LAB-fermi-memory-reclock.patch). They include instrumentation
-for hardware experiments. The [research notes](provenance.md) describe the sources of the register rules.
-
-## Recent hardware results
-
-### GeForce GT 555M
-
-Dell XPS L702X, GF116M, 3 GiB DDR3, three active partitions. The
-[initial public report](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7673097352)
-covered a different build. Two subsequent logs supplied privately cover
-[d084647](https://github.com/xnderv/nouveau-fix/commit/d084647) on Fedora, kernel 7.3.8, on AC power.
-Both runs share one boot. The second log includes the first, so only new events count.
-
-| Check | First run | Second run |
-|---|---|---|
-| Initial core / memory, MHz | 202 / 324 | 50 / 135 |
-| Manual requests | 07 → 0f → 07 → 03 → 0f → 07 → 03 | Same seven requests |
-| Under load, then idle | 03 → 0f → 07 → 03 | 03 → 0f → 07 → 03 |
-| Memory readbacks matching target | 10/10 | 10/10 |
-
-Core / memory pairs in MHz were 50 / 135, 202 / 324 and 590 / 902. The high memory PLL
-produced 902045 kHz for a nominal 900 MHz level. The direct rise and stepped return describe
-the policy tested here. Other policies and starting states can produce different sequences.
-
-The earlier helper ended at the lowest level with the governor disabled. KDE responsiveness
-during extended automatic use remains to be checked. [Updated helpers](https://github.com/xnderv/nouveau-fix/commit/3404e04)
-leave automatic control on for this boot after a full pass. [Three-partition coverage](gf116-ddr3-generator.md)
-
-### GeForce GT 730
-
-Two GF108 boards with 4 GiB DDR3 have different memory level tables.
-On the three-level board, the [WR=11 build](https://github.com/xnderv/nouveau-fix/commit/8c2caed)
-ran 18 generated switches with matching readbacks in a privately supplied kernel log.
-Four ended at 135 MHz, eight at 324 MHz and six at 499.5 MHz. Generated execution was enabled
-during the session. This run leaves startup behavior and an earlier black screen unresolved.
-On the [two-level board](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7253504533)
-memory stayed at boot clock during the reported test.
-
-### GeForce GTX 550 Ti
-
-The Palit GF116 previously stalled on the first 324 → 135 MHz descent. A diagnostic build
-[completed 15 switches](https://github.com/xnderv/nouveau-fix/issues/7#issuecomment-7778586332)
-including six such descents. The [general MR0 fix](gddr5-mr0.md) reproduced the diagnostic
-build's 205 script words for that first descent offline. A hardware run of the general fix
-is still useful. The tester also [saw the terrain artifact on stock Nouveau](https://github.com/xnderv/nouveau-fix/issues/7#issuecomment-7792207213).
-
-## Offline checks
-
-Run these from the repository root. The programs compare the C generators to bundled cases.
-They do not change GPU clocks.
-
-```bash
-bash lab/memgen-ddr3-ctest.sh
-bash lab/memgen-gddr5-ctest.sh
-```
-
-- **DDR3** — The GF108 set covers 42 distinct scripts from six captures. All 42 match NVIDIA
-  after allowing for PLL status bits in five. The five distinct GF116 cases match the PMU
-  buffers and host memory blocks. The [GF119 study](gf119-ddr3-generator.md) separately covers
-  22 of 22 runtime transitions and four of five initial scripts.
-- **GDDR5** — The C implementation matches the project reference in 229 cases from 26 boards.
-  Of 135 NVIDIA 390 scripts, 127 match word for word, three differ only in PLL readback bits
-  and five have structural differences. The other 94 use an older command ordering.
-  See [MR0 evidence and limits](gddr5-mr0.md).
+</details>
 
 ## Where more evidence would help
 
-- **Board owners** — GF100 and GF110 hardware results, another three-partition DDR3 board,
-  [GF119 with one controller](TESTING-memory-ddr3.md#first-gf119-run) and longer automatic
-  runs on GF104 would extend coverage. A successful run with a log is useful.
-- **Developers** — We would welcome review of PMU load accounting, clock readback and the
-  [transition error path](https://gitlab.freedesktop.org/drm/misc/kernel/-/blob/3e35b724b6b352cc8c251014306ed73a968f38f4/drivers/gpu/drm/nouveau/nvkm/subdev/clk/base.c#L289), especially what to report when a memory
-  command has been submitted but completion is unknown.
-- **Reporting** — Include the chip, memory type, driver revision, display setup, clocks at
-  idle and under load, and the return to idle. The [tester guide](TESTING-core.md) explains
-  how to collect evidence and recover. Start with one display and keep a stock boot option.
-  A fast hub with slow memory [has stalled a GPU](2026-12-07/hubmem-control.md), and
-  [dual-display glitches](2026-11-26/two-monitors.md) remain open.
+- **Hardware** · GF100, GF110, another three-partition DDR3 board, [single-controller GF119](TESTING-memory-ddr3.md#first-gf119-run)
+  and longer automatic use on GF104. GF117 lacks an automatic governor because Nouveau does not start its PMU in this build.
+- **Displays** · On a GF108 with two monitors, changing memory clocks could produce flicker.
+  The role of display watermarks remains open. [Measurements](2026-11-26/two-monitors.md)
+- **Clock coordination** · A fast hub with slow memory [has stalled a GTX 560 Ti](2026-12-07/hubmem-control.md).
+
+[Send a test report](TESTING-core.md#what-to-send) · [Questions for reviewers](README.md#where-review-would-help)

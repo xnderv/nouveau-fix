@@ -1,16 +1,13 @@
 # Recording the NVIDIA driver on your card
 
-A recording shows what NVIDIA's own driver (390.157, the last one for Fermi) does to your card when it changes
-performance levels: which registers, in which order, with which waits. It is the kernel's built-in `mmiotrace` — no
-NVIDIA code is read or disassembled, only the driver's traffic to the hardware is logged. For a card that misbehaves
-with the lab build, or whose memory we cannot switch yet, a recording helps more than anything else we can ask for.
+An NVIDIA recording is **optional**. To test Nouveau directly, use the [tester guide](TESTING-core.md).
 
-It takes one evening. Nothing is changed on your everyday system: the recording runs from a separate small Linux
-installed on a USB stick (or a spare disk or partition).
+The kernel’s `mmiotrace` records the driver’s hardware accesses during a clock change.
+A capture helps us compare register writes and waits on boards with missing or failing transitions.
 
-Why a separate system: NVIDIA 390 does not build on current kernels, and the recording needs a quiet system where
-nothing else touches the card. Ubuntu Server 22.04 with its original 5.15 kernel is the one combination we have used
-on every recording so far, including a laptop with two graphics adapters (issue 6).
+This guide uses Ubuntu Server 22.04 with the original 5.15 kernel on a separate USB drive
+or spare disk. That setup works with NVIDIA 390.157 and keeps the recording environment
+separate from your usual installation. Newer kernels may require compatibility patches.
 
 ## What you need
 
@@ -20,8 +17,7 @@ on every recording so far, including a laptop with two graphics adapters (issue 
 
 ## 1. Install Ubuntu Server 22.04 on the stick
 
-1. Download **Ubuntu Server 22.04 LTS** (not Desktop: Desktop installs a newer kernel on which NVIDIA 390 does not
-   build) and start the installer.
+1. Download **Ubuntu Server 22.04 LTS** with the 5.15 kernel and start the installer.
 2. As the installation target choose **the stick**, the whole device. Check the size and model twice.
    **The boot loader must go to the stick too, not to your internal disk.** The safest way, if you can: disconnect or
    disable the internal disk for the time of the installation.

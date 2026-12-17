@@ -1,20 +1,12 @@
 # Test GDDR5 memory reclocking on Fermi
 
-This round adds a GDDR5 generator to the usual nouveau-fix tester build. On our GTX 560 Ti (GF114), it executed 940 transitions overnight and 42 more with HDMI active. On your card the first run collects evidence in comparison mode. Use a single monitor. Save open work before testing clock changes.
+[First run](#first-run-on-any-fermi-gddr5-card) · [Automatic mode](#use-the-generator-with-the-automatic-governor) · [Recovery](#recovery-and-removal)
 
 ## Install
 
-Use a terminal on the machine with the NVIDIA card. You need git, make, gcc, patch, module tools, pciutils, systemd-journald and headers for the running kernel. For distro-specific details see the [core tester guide](TESTING-core.md).
-
-```bash
-git clone https://github.com/xnderv/nouveau-fix.git
-cd nouveau-fix
-bash tools/card-report.sh
-bash lab/tester-build.sh
-bash lab/tester-build.sh install
-```
-
-For an existing checkout, update its main branch with `git pull --ff-only` before building. The build selects the kernel-specific patches and applies the DDR3 and GDDR5 memory patch `lab/0007-LAB-fermi-memory-reclock.patch`. Installation requests sudo and updates the boot image. Reboot into the same kernel. If Secure Boot rejects the module, follow your distribution's module-signing procedure. The stock module remains available for rollback.
+Follow the [tester build instructions](TESTING-core.md#build-and-install) and reboot.
+Use a single display and save your work. A bad transition can freeze the machine.
+The first run checks the card in comparison mode.
 
 ## First run on any Fermi GDDR5 card
 
@@ -23,7 +15,7 @@ cat /sys/module/nouveau/parameters/lab_mem_g5
 sudo journalctl -k -b --no-pager | grep -F 'LAB g5:' | head
 ```
 
-Expect **2** and a line identifying the VBIOS memory levels, or a reason the generator does not apply. If the parameter is missing, check which kernel and module booted. Keep the default for this run. Open a graphical workload on the NVIDIA GPU for about a minute, then close it and leave the machine idle for a minute. Collect the result:
+Expect **2** and a line identifying the VBIOS memory levels, or a reason the generator does not apply. If the parameter is missing, check which kernel and module booted. Keep the default for this run. If the driver reports an unsupported layout or a hub/memory warning, stop and send the boot log. Otherwise run a graphical workload for a minute, then idle for a minute. Collect the result with
 
 ```bash
 bash lab/tester-gddr5-report.sh

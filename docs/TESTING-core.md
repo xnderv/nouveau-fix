@@ -1,14 +1,16 @@
 # Try Nouveau reclocking on your Fermi card
 
-This is a patched Nouveau kernel module. Use a single monitor, save your work and have a way to reboot.
-One ordinary session with your usual game or application and one kernel log are enough for a hardware report.
+[Install](#build-and-install) · [DDR3](TESTING-memory-ddr3.md) · [GDDR5](TESTING-memory-gddr5.md) · [Send a log](#what-to-send) · [Recovery](boot-recovery.md)
+
+A normal session with your usual game or application and one kernel log are enough.
+**A clock change can freeze the machine.** Use one monitor, save your work and check
+how to [recover](boot-recovery.md) before installing. The installer does not add a fallback boot entry.
 
 ## Before you start
 
 You need Git, make, GCC, patch, pciutils, module tools, a kernel journal and headers for the kernel you are running.
 On Debian or Ubuntu the headers package is `linux-headers-$(uname -r)`. The tester patches have been checked on
-Linux 6.12, 7.0, 7.2 and 7.3. If you have an older tester build, review any custom Nouveau options you added for
-that build before starting. They override the defaults.
+Linux 6.12, 7.0, 7.2 and 7.3. Check any custom Nouveau options left by an older build. They override the defaults.
 
 ## Build and install
 
@@ -19,7 +21,7 @@ bash tools/card-report.sh
 ```
 
 For an existing checkout, run `git pull --ff-only` in it first. Check the chip in the card report against the
-[hardware table](../README.md#tested-cards). Some GeForce models, including the GT 730, also shipped with other
+[hardware table](fermi-results.md#generated-memory-transitions). Some GeForce models, including the GT 730, also shipped with other
 GPU architectures. Keep the card-report archive containing your VBIOS private.
 
 ```bash
@@ -41,22 +43,31 @@ sudo journalctl -k -b --no-pager | grep -E 'LAB build|LAB GF116 DDR3|LAB GF119 D
 where supported. The DDR3 and GDDR5 startup messages say whether the generator recognises your hardware.
 Recognition alone tells you only that scripts can be built.
 
-**Choose the test for your board.** The same installer includes both generators.
+## Choose a memory test
 
-- **The driver recognises your DDR3 or GDDR5 configuration.** To run generated memory switches,
-  GF116 DDR3 owners can use the [three-partition test](TESTING-memory-ddr3.md#first-gf116-ddr3-run).
-  GF119 owners can use the [single-controller DDR3 instructions](TESTING-memory-ddr3.md#first-gf119-run). For other boards,
-  follow the [DDR3 instructions](TESTING-memory-ddr3.md) or [GDDR5 instructions](TESTING-memory-gddr5.md).
-  The explicit execution mode works from the card's VBIOS and registers, including on boards without a recording.
-  For everyday tests leave the governor in automatic mode, run your usual applications and let the card return to idle.
-  The GF116 helper starts in manual mode and enables the governor after the manual checks pass.
-- **Unknown memory configuration or a failed transition.** Send the boot log and the transition messages. A fast hub with slow memory has stalled our GTX 560 Ti. If the journal reports
-  `LAB hub/mem: ... outside the designed range`, end the workload and collect the log. On a board with a known
-  failed transition, include its issue number in your report.
+Both generators start in comparison mode. The driver may replay a known recording or
+leave memory at boot clock. Enable execution only for a recognized layout.
+A prior recording is optional.
 
-**Check what actually changed.** While using the NVIDIA GPU and again after returning to idle, run
+| Board | Next step |
+|---|---|
+| GF108 DDR3 | [Enable generated DDR3 switches](TESTING-memory-ddr3.md#use-the-generator-with-the-automatic-governor) |
+| GF116 DDR3, three partitions | [Manual checks, then automatic control](TESTING-memory-ddr3.md#first-gf116-ddr3-run) |
+| GF119 DDR3, one controller | [Check the layout and boot options](TESTING-memory-ddr3.md#first-gf119-run) |
+| GDDR5 | [Check the boot log](TESTING-memory-gddr5.md#first-run-on-any-fermi-gddr5-card), then [enable generated switches](TESTING-memory-gddr5.md#use-the-generator-with-the-automatic-governor) |
+
+If recognition fails, a transition fails or the log reports
+`LAB hub/mem: ... outside the designed range`, stop the workload and [send the log](#what-to-send).
+A fast hub with slow memory has stalled a GTX 560 Ti.
+
+## Check the clocks
+
+While using the NVIDIA GPU and again after returning to idle, run
 `sudo sh -c 'cat /sys/kernel/debug/dri/*/pstate'` and compare the core and memory MHz on the current `AC:` line.
-The journal records the path used for each transition:
+
+<details>
+<summary>How to read the transition messages</summary>
+
 
 | Journal entry | What happened |
 |---|---|
@@ -66,7 +77,12 @@ The journal records the path used for each transition:
 | `LAB g5 auto` with `memory now` | A generated GDDR5 step completed |
 | Generator detected, zero completed steps | Report the boot log even if the memory clock stayed fixed |
 
+</details>
+
 ## Optional full cycle
+
+<details>
+<summary>Manual levels, 50 cycles and an automatic load test</summary>
 
 If you want to test the full sequence, first enable the memory path for your board as described
 above. Run `bash lab/tester-check.sh` from the checkout in a desktop terminal. The test needs
@@ -88,6 +104,8 @@ untouched. To keep testing after a reboot, use those options with the same lab b
 keep a stock boot entry available. After a lockup, `bash lab/tester-check.sh after-hang`
 collects the previous boot journal without switching clocks.
 
+</details>
+
 ## What to send
 
 On GDDR5, run `bash lab/tester-gddr5-report.sh` and attach the archive it prints. For DDR3 or unknown memory, save the
@@ -108,14 +126,32 @@ If everything worked, say so.
 Run `bash lab/tester-build.sh remove` from the checkout and reboot. If you cannot reach the desktop, see
 [boot recovery](boot-recovery.md).
 
+## Share card data
+
+To help without installing anything, run `bash tools/card-report.sh` from the checkout.
+It requests sudo to read the VBIOS. Only the summary belongs in a
+[Card data issue](https://github.com/xnderv/nouveau-fix/issues/new?template=card-data.yml).
+If you consent to saving the archive, send it privately to **xnderv@yandex.com**.
+Do not post VBIOS images or raw traces on GitHub.
+
+[Recording the NVIDIA driver](RECORDING.md) is optional. It is most useful on GF100
+and on boards with an unrecognized memory layout.
+
 ## Memory on a board that is recorded but not yet run
-For a board with a recording awaiting its first live test, the build knows the memory scripts NVIDIA's
-driver uses on your board, and keeps them off until you ask. Confirm that the recording is for your exact board and read its issue for known problems. For example, the Palit GTX 550 Ti has already faulted on this path ([report](https://github.com/xnderv/nouveau-fix/issues/7)). For a first replay test on a board awaiting one, enable it temporarily after boot:
+
+<details>
+<summary>Optional replay of an existing recording for your exact board</summary>
+
+Confirm that the build contains a recording for your exact board. Check its issue first.
+The [Palit GTX 550 Ti](https://github.com/xnderv/nouveau-fix/issues/7) has faulted on this path.
+Only for a requested replay test, enable the recorded path temporarily after boot.
+
 ```
 echo 1 | sudo tee /sys/module/nouveau/parameters/lab_mem_new
 ```
-From the next level change the memory clock follows the level (the kernel log shows `LAB replay ...: выполнен`, and
-`память теперь N МГц` is the memory clock after the step). A level the recording does not contain keeps the memory at the
-nearest recorded one. **This is a first run on your board:** a wrong step can corrupt the picture or freeze the machine.
-Save your work, keep a second way in (SSH) or be ready to press Reset, and see [boot-recovery.md](boot-recovery.md). Do
-not put the switch into `/etc/modprobe.d` until a session has gone well. Send the kernel log as above.
+
+The next level change uses the nearest available recorded memory level.
+The journal shows `LAB replay` and `память теперь N МГц` (memory now at N MHz).
+Keep the option temporary. Send the session log even if the clock stays fixed.
+
+</details>
