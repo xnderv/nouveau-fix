@@ -298,7 +298,7 @@ main(int argc, char **argv)
 			bname = strndup(c.name, hl);
 			if (!board || strcmp(board, bname)) {
 				if (board)
-					printf("  %-28s скриптов %2d, разных %2d: C = питон %2d, C = запись NVIDIA %2d; из состояния до записей хоста = запись %2d; наборов записей хоста C = питон %d\n",
+					printf("  %-16s scripts %2d  unique %2d  Python %2d  NVIDIA %2d  pre-host %2d  host blocks %d\n",
 					       board, bn, bd, bpy, brec, bflow, bhost);
 				free(board);
 				board = bname;
@@ -390,11 +390,11 @@ release:
 		}
 	}
 	if (board)
-		printf("  %-28s скриптов %2d, разных %2d: C = питон %2d, C = запись NVIDIA %2d; из состояния до записей хоста = запись %2d; наборов записей хоста C = питон %d\n",
+		printf("  %-16s scripts %2d  unique %2d  Python %2d  NVIDIA %2d  pre-host %2d  host blocks %d\n",
 		       board, bn, bd, bpy, brec, bflow, bhost);
-	printf("ИТОГ: скриптов %d, разных %d. А: C = питон %d из %d; C = запись NVIDIA %d из %d (из них %d — с точностью до признаков захвата PLL).\n"
-	       "      Б: записи хоста C = питон: до %d из %d, после %d из %d. В: из состояния до записей хоста = запись NVIDIA %d из %d.\n"
-	       "      Расхождений C с питоном: %d\n",
+	printf("DDR3: %d scripts, %d distinct. C vs Python %d/%d, C vs NVIDIA %d/%d (%d require masking PLL status).\n"
+	       "Host writes vs Python: before %d/%d, after %d/%d. From pre-host state vs NVIDIA: %d/%d.\n"
+	       "C vs Python mismatches: %d\n",
 	       total, distinct, a_py, distinct, a_rec, distinct, a_stat, b_pre, total, b_post, total, c_rec, distinct, bad);
 	if (multi)
 		printf("GF116 DDR3: %d/%d exact PMU buffers and host memory blocks\n", multi_ok, multi);

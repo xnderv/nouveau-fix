@@ -602,27 +602,28 @@ cases_main(const char *path)
 			free(x);
 		}
 	}
-	printf("плат %d, состояний %d\n", nb, nstates);
-	printf("переходы: случаев %d, C = эталон во всём: %d", total, ok);
+	printf("Boards: %d, states: %d\n", nb, nstates);
+	printf("Transitions: %d, C vs reference: %d matches", total, ok);
 	if (ok != total)
-		printf("  (различий: сбой/успех %d, записи «до» %d, скрипт %d, записи «после» %d, замечания %d, регистры без состояния %d)",
+		printf("  (mismatches: result %d, pre %d, script %d, post %d, notes %d, missing register state %d)",
 		       bad_err, bad_pre, bad_scr, bad_post, bad_notes, bad_miss);
-	printf("\n  из них эталон и C дружно отказались собирать: %d; искусственных случаев (без записи NVIDIA): %d\n", errs, synth);
-	printf("  самый длинный скрипт %d слов из %d, занято ячеек состояния до %d из %u\n", max_scr, LAB_G5_SCR_MAX, max_slots,
+	printf("\nRejected by both: %d, synthetic cases without a trace: %d\n", errs, synth);
+	printf("Longest script: %d/%d words, peak state occupancy: %d/%u slots\n", max_scr, LAB_G5_SCR_MAX, max_slots,
 	       LAB_G5_ST_SIZE);
-	printf("скрипты драйвера NVIDIA 390 в записях: %d; C = NVIDIA слово в слово: %d, с точностью до показаний PLL (0x132000, биты 16–17): %d\n",
+	printf("NVIDIA 390-style scripts: %d, exact: %d, including PLL status differences: %d (0x132000 bits 16-17)\n",
 	       nv_new, nv_new_exact, nv_new_eq);
-	printf("скрипты старых драйверов NVIDIA: %d; C = NVIDIA: %d (у них другой порядок записей — сверка по значениям в эталоне)\n",
+	printf("Older NVIDIA scripts: %d, matching buffers: %d (different write order)\n",
 	       nv_old, nv_old_eq);
-	printf("до первого скрипта: случаев %d, C = эталон: %d\n", boots, boots_ok);
+	printf("Before first script: %d cases, C vs reference: %d matches\n", boots, boots_ok);
 	if (cl_n) {
-		printf("чтение записанных скриптов (цель, уровень напряжения, экран, обвязка, разделы): %d, C = эталон: %d\n", cl_n, cl_ok);
-		printf("сравнение по шагам, скрипты драйвера 390: одинаковы %d, отличаются только значениями %d (из них только показания PLL: %d), расходятся строением %d; несогласий со сверкой слов (все скрипты): %d из %d\n",
+		printf("Decoded scripts: %d, C vs reference: %d matches\n", cl_n, cl_ok);
+		printf("390-style steps: %d exact, %d value differences (%d PLL only), %d structural differences.\n"
+		       "Step vs word comparison disagreements: %d/%d\n",
 		       cm_same, cm_val, cm_val132, cm_struct, cm_bad, cm_n);
 	}
 	if (verbose)
 		for (i = 0; i < why_n; i++)
-			printf("  отказ ядра ×%d: %s\n", why_cnt[i], why_text[i]);
+			printf("  Generator rejected %d: %s\n", why_cnt[i], why_text[i]);
 	return ok == total && boots_ok == boots && cl_ok == cl_n && !cm_bad ? 0 : 1;
 }
 
@@ -649,7 +650,8 @@ mr0_test(void)
 	static struct lab_g5_board b;
 	static struct lab_g5 g;
 	const u8 timing[] = { 5, 0, 8 };
-	u32 live, i, val;
+	static u32 live;
+	u32 i, val;
 
 	lab_g5_init_mr0(&b, 0x10f300, 0x115);
 	lab_g5_init_mr0(&b, 0x10f300, 0xe00020);

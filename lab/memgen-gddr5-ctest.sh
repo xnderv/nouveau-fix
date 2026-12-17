@@ -36,15 +36,15 @@ CLEAN() { grep -vE "/home|vbios_trace|@[a-z]" || true; }      # пути и ад
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 F="$SRC/nvkm/subdev/fb/ramgf100.c"
 if [ -f "$F" ] && grep -q LAB_G5_CORE_BEGIN "$F"; then
-  sed -n '/LAB_G5_CORE_BEGIN/,/LAB_G5_CORE_END/p' "$F" > "$W/g5-core.inc"; echo "ядро генератора: из рабочего дерева драйвера"
+  sed -n '/LAB_G5_CORE_BEGIN/,/LAB_G5_CORE_END/p' "$F" > "$W/g5-core.inc"; echo "Generator source: local Nouveau tree"
   if ! sed -n '/LAB_G5_CORE_BEGIN/,/LAB_G5_CORE_END/p' "$KIT/lab/memgen-gddr5-core.c" | cmp -s - "$W/g5-core.inc"; then
-    echo "ВНИМАНИЕ: ядро в драйвере отличается от lab/memgen-gddr5-core.c — сверяется то, что в драйвере"
+    echo "Warning: local driver differs from lab/memgen-gddr5-core.c. Testing the local driver."
   fi
 else
-  sed -n '/LAB_G5_CORE_BEGIN/,/LAB_G5_CORE_END/p' "$KIT/lab/memgen-gddr5-core.c" > "$W/g5-core.inc"; echo "ядро генератора: из lab/memgen-gddr5-core.c"
+  sed -n '/LAB_G5_CORE_BEGIN/,/LAB_G5_CORE_END/p' "$KIT/lab/memgen-gddr5-core.c" > "$W/g5-core.inc"; echo "Generator source: lab/memgen-gddr5-core.c"
 fi
-[ -s "$W/g5-core.inc" ] || { echo "СТОП: ядро генератора не найдено"; exit 1; }
-echo "строк ядра: $(wc -l < "$W/g5-core.inc"), sha256 $(sha256sum "$W/g5-core.inc" | cut -c1-16)"
+[ -s "$W/g5-core.inc" ] || { echo "Generator source missing"; exit 1; }
+echo "Lines: $(wc -l < "$W/g5-core.inc"), sha256 $(sha256sum "$W/g5-core.inc" | cut -c1-16)"
 # SAN=1 — собрать с контролем выхода за границы массивов и неопределённого поведения (медленнее в несколько раз)
 gcc -O1 -Wall -Wextra -Wno-unused-function ${SAN:+-g -fsanitize=address,undefined -fno-sanitize-recover=all} -I"$W" -o "$W/ctest" "$KIT/lab/memgen-gddr5-ctest.c"
 # стенд не освобождает свои таблицы перед выходом; проверяются границы массивов и неопределённое поведение, а не утечки
@@ -61,12 +61,12 @@ if [ "$MODE" = update ]; then
   exit 0
 fi
 
-echo "== случаи из хранилища =="
+echo "== Bundled GDDR5 cases =="
 if [ -f "$REPO_CASES" ]; then
   gzip -dc "$REPO_CASES" > "$W/cases.txt"
   "$W/ctest" cases "$W/cases.txt" "${V[@]}" || RC=1
 else
-  echo "файла случаев в хранилище нет (lab/memgen-gddr5-cases.txt.gz) — пересобрать: --update"; RC=1
+  echo "Missing lab/memgen-gddr5-cases.txt.gz (rebuild with --update and the trace archive)"; RC=1
 fi
 [ "$MODE" = full ] || exit $RC
 
@@ -95,7 +95,7 @@ for seed in ${STRESS_SEEDS:-20261208 4}; do
   "$W/ctest" boards "$WORK/stress/boards.lst" "$WORK/stress/boards-c.txt" | CLEAN
   if cmp -s "$WORK/stress/boards-py.txt" "$WORK/stress/boards-c.txt"; then echo "зерно $seed: платы одинаково"
   else echo "зерно $seed: платы РАЗЛИЧИЕ"; RC=1; fi
-  "$W/ctest" cases "$WORK/stress/cases.txt" "${V[@]}" | grep -E "C = эталон|РАЗЛИЧИЕ|отказ ядра" || RC=1
+  "$W/ctest" cases "$WORK/stress/cases.txt" "${V[@]}" | grep -E "C vs reference|РАЗЛИЧИЕ|Generator rejected" || RC=1
   "$W/ctest" cases "$WORK/stress/cases.txt" > /dev/null || RC=1
 done
 rm -rf "$WORK/stress"
