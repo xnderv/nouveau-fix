@@ -46,7 +46,7 @@
  	struct gf100_ramfuc fuc;
  	struct nvbios_pll refpll;
  	struct nvbios_pll mempll;
-@@ -123,6 +146,9328 @@
+@@ -123,6 +146,9339 @@
  	}
  }
  
@@ -3713,6 +3713,30 @@
 +	return !g->err;
 +}
 +
++/* R390 DDR3: extend tRFC before PRECHARGE, keeping all other live timings.
++ * The full target timing is still installed after auto-refresh resumes. */
++static bool
++lab_g3_prepare_rfc(struct lab_g3 *g, u32 target)
++{
++	const u32 mask = 0x0001ff00;
++	u32 live = lab_g3_cur(g, 0x10f290);
++	u32 mhz = g->tgt_mhz;
++
++	if ((target & mask) <= (live & mask))
++		return !g->err;
++	if (g->gf119) {
++		/* Keep the existing 405 MHz divider-to-PLL acquisition. */
++		if (!g->on_pll && mhz == 405 && g->cur_khz == 405000 && g->got_khz == 405000)
++			return !g->err;
++		if (mhz != 500 && mhz != 600 && mhz != 800 && mhz != 900) {
++			lab_g3_fail(g, "unverified GF119 target for a tRFC increase");
++			return false;
++		}
++	}
++	lab_g3_w(g, 0x10f290, (live & ~mask) | (target & mask), false);
++	return !g->err;
++}
++
 +/* The memory transition script in NVIDIA's format (words for lab_interp). Order and conditions come from NVIDIA
 + * recordings of five GF108 DDR3 boards (docs/2026-11-25/ddr3-generator.md), field values from the VBIOS bytes of the
 + * target level. Call lab_g3_target() first. */
@@ -3733,7 +3757,7 @@
 +	const u32 request = (1u << lines) - 1;
 +	const u32 pad_mask = ((1u << (2 * lines)) - 1) & 0x55555555u;
 +	const u32 line = mhz <= 750 ? 0x22222222 : 0x00000000;
-+	u32 cl, mr0, cwl, v, m1, rfc, built0, old0, div = 0, dllwait, mirror;
++	u32 cl, mr0, cwl, v, m1, built0, old0, div = 0, dllwait, mirror;
 +	int i, k;
 +
 +	g->nscr = 0;
@@ -3807,21 +3831,8 @@
 +	}
 +	if (!b4)
 +		lab_g3_w(g, 0x1373ec, lab_g3_cur(g, 0x1373ec) | 0x00020000, false);
-+	rfc = t290 & 0x0001ff00;
-+	if (rfc > (lab_g3_cur(g, 0x10f290) & 0x1ff00)) {
-+		/* At an isofrequency 405 MHz divider-to-PLL acquisition, the
-+		 * old timings already serve this clock. Install the target RFC
-+		 * with the other timings, as in nouveau's GK104 DDR3 sequence. */
-+		bool acquire405 = !on_pll && mhz == 405 && g->cur_khz == 405000 &&
-+				  g->got_khz == 405000;
-+
-+		if (!g->gf119 || mhz == 500 || mhz == 600)
-+			lab_g3_w(g, 0x10f290, (lab_g3_cur(g, 0x10f290) & ~0x1ff00) | rfc, false);
-+		else if (!acquire405 && mhz != 800 && mhz != 900) {
-+			lab_g3_fail(g, "unknown GF119 early refresh ordering at the target frequency");
-+			return false;
-+		}
-+	}
++	if (!lab_g3_prepare_rfc(g, t290))
++		return false;
 +	lab_g3_w(g, 0x10f314, 0x00000001, true);
 +	lab_g3_w(g, 0x10f210, 0x00000000, true);
 +	lab_g3_w(g, 0x10f310, 0x00000001, true);
@@ -9375,7 +9386,7 @@
  int
  gf100_ram_calc(struct nvkm_ram *base, u32 freq)
  {
-@@ -142,6 +9487,28 @@
+@@ -142,6 +9498,28 @@
  	int from, mode;
  	int N1, M1, P;
  	int ret;
@@ -9404,7 +9415,7 @@
  
  	/* lookup memory config data relevant to the target frequency */
  	rammap.data = nvbios_rammapEm(bios, freq / 1000, &ver, &rammap.size,
-@@ -268,7 +9635,10 @@
+@@ -268,7 +9646,10 @@
  	ram_wr32(fuc, 0x100b0c, 0x00080012);
  // 0x00030014 // 0x00000000 // 0x02b5f070
  // 0x00030014 // 0x00010000 // 0x02b5f070
@@ -9416,7 +9427,7 @@
  // 0x00020034 // 0x0000000a
  // 0x00030020 // 0x00000001 // 0x00000000
  
-@@ -322,7 +9692,7 @@
+@@ -322,7 +9703,7 @@
  		ram_wr32(fuc, 0x10f344, 0x00600009);
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700008);
@@ -9425,7 +9436,7 @@
  		ram_wr32(fuc, 0x10f830, 0x00300017);
  		gf100_ram_train(fuc, 0x80021001);
  		gf100_ram_train(fuc, 0x80081001);
-@@ -333,7 +9703,8 @@
+@@ -333,7 +9714,8 @@
  // 0x00030020 // 0x00000000 // 0x00000000
  // 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -9435,7 +9446,7 @@
  	} else {
  		ram_wr32(fuc, 0x10f800, 0x00001800);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
-@@ -376,7 +9747,7 @@
+@@ -376,7 +9758,7 @@
  		ram_nsec(fuc, 1000);
  		ram_wr32(fuc, 0x10f348, 0x00700000);
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
@@ -9444,7 +9455,7 @@
  
  		gf100_ram_train(fuc, 0x800e1008);
  
-@@ -386,7 +9757,8 @@
+@@ -386,7 +9768,8 @@
  	// 0x00020034 // 0x0000000b
  		ram_wr32(fuc, 0x13d8f4, 0x00000000);
  		ram_wr32(fuc, 0x100b0c, 0x00080028);
@@ -9454,7 +9465,7 @@
  		ram_nsec(fuc, 100000);
  		ram_wr32(fuc, 0x10f9b0, 0x05313f41);
  		ram_wr32(fuc, 0x10f9b4, 0x00002f50);
-@@ -408,6 +9780,10 @@
+@@ -408,6 +9791,10 @@
  {
  	struct gf100_ram *ram = gf100_ram(base);
  	struct nvkm_device *device = ram->base.fb->subdev.device;
@@ -9465,7 +9476,7 @@
  
  	return ram_exec(&ram->fuc, nvkm_boolopt(device->cfgopt, "NvMemExec", true));
  }
-@@ -416,6 +9792,14 @@
+@@ -416,6 +9803,14 @@
  gf100_ram_tidy(struct nvkm_ram *base)
  {
  	struct gf100_ram *ram = gf100_ram(base);
@@ -9480,7 +9491,7 @@
  	ram_exec(&ram->fuc, false);
  }
  
-@@ -445,6 +9829,7 @@
+@@ -445,6 +9840,7 @@
  		return 0;
  	}
  
@@ -9488,7 +9499,7 @@
  	/* prepare for ddr link training, and load training patterns */
  	for (i = 0; i < 0x30; i++) {
  		nvkm_wr32(device, 0x10f968, 0x00000000 | (i << 8));
-@@ -580,6 +9965,11 @@
+@@ -580,6 +9976,11 @@
  	if (ret)
  		return ret;
  
@@ -9500,7 +9511,7 @@
  	ret = nvbios_pll_parse(bios, 0x0c, &ram->refpll);
  	if (ret) {
  		nvkm_error(subdev, "mclk refpll data not found\n");
-@@ -592,6 +9982,11 @@
+@@ -592,6 +9993,11 @@
  		return ret;
  	}
  

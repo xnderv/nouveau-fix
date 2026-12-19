@@ -109,7 +109,8 @@ named 03, 07 and 0f. See the [trace comparison and limits](gf116-ddr3-generator.
 <summary>One memory controller · check 405 MHz and the first rise</summary>
 
 A supported board prints `LAB GF119 DDR3: one controller, dual PLL` and lists its VBIOS memory levels.
-On the ASUS K53SD GeForce 610M these are 405 and 800 MHz. If you previously used the core-only diagnostic kit,
+Both the GeForce 410M in [issue #4](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7845084873)
+and the ASUS K53SD GeForce 610M have 405 and 800 MHz levels. If you previously used the core-only diagnostic kit,
 build and install from the updated Git checkout and use your normal boot entry. A core-only boot disables the
 governor and memory switching. On hybrid laptops run your usual application on the NVIDIA GPU.
 
@@ -133,9 +134,10 @@ first transition fails. After a freeze and reboot, use `-b -1` for the previous 
 sudo journalctl -k -b --no-pager | grep -i nouveau > nouveau-log.txt
 ```
 
-The memory and host sequences were compared offline with five GF119 recordings. Nouveau uses its own PMU
-display sequence. Operation under load, display behaviour and suspend/resume on GF119 are awaiting hardware
-reports. The earlier K53SD GPU loss during a core raise is tracked separately. [K53SD report](https://github.com/xnderv/nouveau-fix/issues/5)
+We compared [six GF119 recordings](gf119-ddr3-generator.md) offline. The 410M rise matches all 205 words
+from NVIDIA 390.157. The return differs in display synchronisation. Nouveau uses its own display sequence.
+We still need hardware reports on load, display behaviour and suspend/resume.
+The earlier K53SD GPU loss during a core raise is tracked separately. [K53SD report](https://github.com/xnderv/nouveau-fix/issues/5)
 
 </details>
 

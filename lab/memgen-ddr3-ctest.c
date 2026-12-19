@@ -142,6 +142,58 @@ setup(struct lab_g3 *g, const struct tcase *c, struct view *v)
 	g->run = -1;
 }
 
+/* Works without the private trace archive. Check the actual PMU write
+ * and its shadow, including the ninth bit of the live tRFC field. */
+static bool
+check_gf119_rfc(struct lab_g3 *g)
+{
+	static const struct {
+		u32 mhz, live, target, early;
+	} cases[] = {
+		{ 800, 0x07202d15, 0x0c3c5828, 0x07205815 }, /* 410M, R390 */
+		{ 900, 0x07202d15, 0x0e44922e, 0x07209215 },
+		{ 600, 0x07202d15, 0x09304a21, 0x07204a15 },
+		{ 500, 0x05182411, 0x0c385828, 0x05185811 },
+		{ 800, 0x07205815, 0x0c3c5828, 0 }, /* same RFC */
+		{ 800, 0x07212d15, 0x0c3c5828, 0 }, /* live RFC > 255 */
+		{ 405, 0x0c3c5828, 0x07202d15, 0 }, /* fall */
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		u32 early = cases[i].early;
+
+		memset(g, 0, sizeof(*g));
+		g->gf119 = g->on_pll = true;
+		g->run = -1;
+		g->tgt_mhz = cases[i].mhz;
+		lab_g3_set(g, 0x10f290, cases[i].live);
+		if (!lab_g3_prepare_rfc(g, cases[i].target) ||
+		    g->nscr != (early ? 3 : 0) ||
+		    (early && (g->scr[0] != 0x00030021 || g->scr[1] != 0x10f290 ||
+			       g->scr[2] != early)) ||
+		    lab_g3_cur(g, 0x10f290) != (early ? early : cases[i].live)) {
+			fprintf(stderr, "GF119 tRFC failure at %u MHz, live %08x\n",
+				cases[i].mhz, cases[i].live);
+			return false;
+		}
+	}
+	/* A same-clock acquisition keeps the final group. An unverified
+	 * rise must still fail before the script can be submitted. */
+	memset(g, 0, sizeof(*g));
+	g->gf119 = true;
+	g->run = -1;
+	g->cur_khz = g->got_khz = 405000;
+	g->tgt_mhz = 405;
+	lab_g3_set(g, 0x10f290, 0x07202015);
+	if (!lab_g3_prepare_rfc(g, 0x07202d15) || g->nscr)
+		return false;
+	g->on_pll = true;
+	g->tgt_mhz = 667;
+	g->got_khz = 667000;
+	return !lab_g3_prepare_rfc(g, 0x0c3c6b28) && g->err && !g->nscr;
+}
+
 /* ASUS POST may leave a shorter tRFC than the 405 MHz VBIOS entry. Only
  * permit the unrecorded update on initial acquisition at the same clock. */
 static bool
@@ -203,6 +255,8 @@ main(int argc, char **argv)
 	int total = 0, distinct = 0, a_py = 0, a_rec = 0, a_stat = 0, b_pre = 0, b_post = 0, c_rec = 0, bad = 0;
 	int bn = 0, bd = 0, bpy = 0, brec = 0, bflow = 0, bhost = 0;
 
+	if (!check_gf119_rfc(&g))
+		return 1;
 	if (argc < 2 || !(f = fopen(argv[1], "r"))) {
 		fprintf(stderr, "вызов: %s БЛОКИ.txt [-v]\n", argv[0]);
 		return 2;

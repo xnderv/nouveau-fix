@@ -90,15 +90,15 @@ def generate(board, state, current, target, *, early_rfc=None):
         w(0x10f808, cur(0x10f808) | 0x04020000)
         w(0x1373ec, cur(0x1373ec) | 0x20000)
     rfc = g3.t290(T) & 0x1ff00
-    # The early RFC update occurs on the recorded 500/600 MHz raises;
-    # the 800/900 MHz raises defer it. The boundary is unresolved.
+    # R390 raises only the live RFC field before PRECHARGE. Older captures
+    # can defer it even with identical PLL coefficients and VBIOS timings.
     if rfc > (cur(0x10f290) & 0x1ff00):
         if early_rfc is None:
             # At the same 405 MHz clock the ASUS POST timing can be shorter.
             acquire405 = source == 1 and current == target == 405 and target_khz == 405000
             if target not in (500, 600, 800, 900) and not acquire405:
                 raise ValueError(f"{target} MHz: no evidence for ordering the refresh timing update")
-            early_rfc = target in (500, 600)
+            early_rfc = not acquire405
         if early_rfc:
             w(0x10f290, cur(0x10f290) & ~0x1ff00 | rfc)
     w(0x10f314, 1, True)
@@ -325,7 +325,9 @@ def write_cases(out, label, seq, board, current, target, state, before, built, r
         row(name, [len(items)] + [v for pair in items for v in pair])
 
     fields = ('min_vco', 'max_vco', 'min_in', 'max_in', 'min_m', 'max_m', 'min_n', 'max_n', 'min_p', 'max_p')
-    if (label, seq) == ('nvd9#1', 0):
+    repeat = (label, seq) == ('nvd9#1', 0)
+    legacy = label in ('nvd9#1', 'nvd9#2') and current == 405 and target > current
+    if repeat:
         differences = [d for d in difflib.SequenceMatcher(None, recorded, built.out, autojunk=False).get_opcodes()
                        if d[0] != 'equal']
         if len(differences) != 1:
@@ -333,9 +335,15 @@ def write_cases(out, label, seq, board, current, target, state, before, built, r
         tag, first, last, _, _ = differences[0]
         if tag != 'delete' or recorded[first:last] != [('W', 0x137300, 0x103)]:
             raise ValueError(f"{label}: unexpected difference in the first script")
+    if legacy:
+        # Keep the captured words intact. Only the single masked write may differ.
+        pos = recorded.index(('W', 0x10f314, 1))
+        value = (state[0x10f290] & ~0x1ff00) | (g3.t290(board.vb.tables(target)[0]) & 0x1ff00)
+        if built.out != recorded[:pos] + [('W', 0x10f290, value)] + recorded[pos:]:
+            raise ValueError(f"{label}/{seq}: expected only an extra early tRFC write")
     for display in (0, 1):
         print(f'case {label}#{seq}-disp{display}', file=out)
-        row('gf119', [int((label, seq) != ('nvd9#1', 0))])
+        row('gf119', [int(not (repeat or legacy))])
         row('p', [target, int(state[0x137360] & 3 == 0), 1, display, 1, 1, current,
                   int(g3.uses_618(board.vb))])
         for name, kind in [('pll', 4), ('ref', 12)]:

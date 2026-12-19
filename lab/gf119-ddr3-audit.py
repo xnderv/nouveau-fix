@@ -176,9 +176,14 @@ def compare_boards(roots):
                 levels = sorted(f for f in board.flags if f)
                 if len(levels) < 2:
                     continue
-                # A RAMCFG timing index of ff is an unpopulated configuration.
-                tables = [board.vb.tables(f) for f in levels]
-                if any(len(r) < 14 or r[1] == 255 or len(t) < 25 or not any(t) for t, r, _ in tables):
+                # tables() now rejects empty and out-of-range TIMING references.
+                # Count the rejected strap without aborting the rest of the corpus.
+                try:
+                    tables = [board.vb.tables(f) for f in levels]
+                except model['g5'].mg.TimingError:
+                    totals['straps with missing timing'] += 1
+                    continue
+                if any(len(r) < 14 or len(t) < 25 or not any(t) for t, r, _ in tables):
                     continue
                 configs.add(board.idx)
                 dev = board.vb.devinit

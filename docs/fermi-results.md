@@ -48,8 +48,13 @@ physical PLL lock, display behavior or governor decisions.
 | GDDR5 vs 135 newer NVIDIA scripts | 127 exact, three PLL status differences, five structural differences on GF100. |
 | GDDR5 vs 94 older scripts | Different write order. None match word for word. |
 
-Two separate archive studies used additional data. The [GF119 DDR3 study](gf119-ddr3-generator.md)
-matched 22/22 runtime transitions and 4/5 initial scripts. On older GDDR5 scripts the
+The [GF119 DDR3 study](gf119-ddr3-generator.md) covers six recordings. After adapting display commands
+to Nouveau, 25 of 30 scripts match, including all three from the
+[GeForce 410M](https://github.com/xnderv/nouveau-fix/issues/4#issuecomment-7845084873).
+Four older rises lack the early tRFC write and one initial script repeats a divider write.
+The 410M still needs a hardware test.
+
+On older GDDR5 scripts the
 [Python model](../lab/memgen-gddr5.py) matched observable final register values in 92/94 cases.
 Both remaining cases were GF100. Script format alone cannot identify an exact driver version.
 
