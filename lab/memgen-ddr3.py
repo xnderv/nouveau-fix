@@ -53,7 +53,7 @@ def mem_pll(lim, khz):
 def level(vb, mhz):
     try:
         T, R, M = vb.tables(mhz)
-    except ValueError:                   # частота выше верхнего диапазона VBIOS (разгон) — берётся верхний диапазон
+    except vb.NoRange:                   # частота выше верхнего диапазона VBIOS (разгон) — берётся верхний диапазон
         T, R, M = vb.tables(max(vb.rom.r16(vb.rammap + vb.rh + i * (vb.rl + vb.rn * vb.rs) + 2) for i in range(vb.rc)))
     return dict(f=mhz, T=T, R=R, M=M, lo=M[0] | M[1] << 8, hi=M[2] | M[3] << 8, r2=R[2],
                 dlloff=bool(R[2] & 0x40), numeric=bool(M[4] & 8))
@@ -106,11 +106,7 @@ class Gen:
 
 
 def load_ddr3_rom(mg, filename, raw):
-    rom = mg.Vbios(filename, 0).rom
-    strap = int(raw, 0)
-    vb = mg.Vbios(filename, mg.ramcfg_index(rom, strap))
-    vb.raw_strap = strap
-    return vb
+    return mg.Vbios(filename, raw_strap=int(raw, 0))
 
 
 def mr3_324(vb):

@@ -33,7 +33,9 @@ def collect():
         if d['gen'] != 'Fermi' or d['type'] != 'GDDR5' or not d['scripts']: continue
         rs = roms(lab); raw = {(int(s, 16) >> 2) & 0xf for s in inv[lab]['strap']}
         if len(rs) != 1 or len(raw) != 1: continue
-        try: vb0 = mg.Vbios(rs[0], 0); idx = mg.ramcfg_index(vb0.rom, raw.pop()); vb = mg.Vbios(rs[0], idx)
+        try:
+            vb = mg.Vbios(rs[0], raw_strap=raw.pop(), gddr5=True)
+            idx = vb.strap
         except Exception: continue
         bid = boards.setdefault((hashlib.sha256(open(rs[0], 'rb').read()).hexdigest()[:8], idx), len(boards) + 1)
         lv = {}

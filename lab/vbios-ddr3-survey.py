@@ -98,7 +98,7 @@ for lab, p in files:
         for i in range(vb.rc):
             e = vb.rammap + vb.rh + i * (vb.rl + vb.rn * vb.rs)
             M = vb.b[e:e + vb.rl]; R = vb.b[e + vb.rl + idx * vb.rs:e + vb.rl + (idx + 1) * vb.rs]
-            if len(R) < 3 or R[1] == 0xff: continue
+            if len(R) < 3 or R[1] >= vb.tc: continue
             rng.append((r16(e), r16(e + 2), bool(M[4] & 8), bool(R[2] & 0x40), R[2], M[4]))
         if not rng: continue
         # тип данных обучения — в первой записи таблицы M0205 (у всех просмотренных образов запись одна)

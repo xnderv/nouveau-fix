@@ -50,7 +50,8 @@ for lab, d in sorted(S.items(), key=lambda kv: (kv[1]['chip'], int(kv[0].split('
     if len(rs) != 1: skipped[f"{d['chip']}: нет однозначного образа VBIOS"] += 1; continue
     if len(raw) != 1: skipped[f"{d['chip']}: неясный ремешок"] += 1; continue
     try:
-        vb0 = mg.Vbios(rs[0], 0); idx = mg.ramcfg_index(vb0.rom, raw.pop()); vb = mg.Vbios(rs[0], idx)
+        vb = mg.Vbios(rs[0], raw_strap=raw.pop(), gddr5=True)
+        idx = vb.strap
     except Exception as e:
         skipped[f"{d['chip']}: VBIOS не разобран ({type(e).__name__})"] += 1; continue
     bid = (hashlib.sha256(open(rs[0], 'rb').read()).hexdigest()[:8], idx)

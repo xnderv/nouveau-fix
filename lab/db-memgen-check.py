@@ -44,7 +44,9 @@ for lab, d in sorted(S.items()):
     raw = {(int(s, 16) >> 2) & 0xf for s in inv[lab]['strap']}
     if len(raw) != 1: per_chip[d['chip']]['трасс с неясным ремешком'] += 1; continue
     try:
-        vb0 = mg.Vbios(rs[0], 0); idx = mg.ramcfg_index(vb0.rom, raw.pop()); vb = mg.Vbios(rs[0], idx); vb.active = TOPO.get(lab, {}).get('active')
+        vb = mg.Vbios(rs[0], raw_strap=raw.pop(), gddr5=True)
+        idx = vb.strap
+        vb.active = TOPO.get(lab, {}).get('active')
         tp = TOPO.get(lab, {}); vb.rules = '--no-rules' not in sys.argv
         vb.rules_off = tuple(os.environ.get('RULES_OFF', '').split(',')) if os.environ.get('RULES_OFF') else ()
         if tp.get('fbp') is not None and tp.get('mask') is not None:

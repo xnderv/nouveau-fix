@@ -64,8 +64,7 @@ def entries(vb):
     r16 = vb.rom.r16; out = []
     for i in range(vb.rc):
         e = vb.rammap + vb.rh + i * (vb.rl + vb.rn * vb.rs)
-        M = vb.b[e:e + vb.rl]; R = vb.b[e + vb.rl + vb.strap * vb.rs:e + vb.rl + (vb.strap + 1) * vb.rs]
-        T = vb.b[vb.timing + vb.th + R[1] * vb.tl:vb.timing + vb.th + (R[1] + 1) * vb.tl] if R[1] != 0xff else None
+        T, R, M = vb.row(i)
         out.append((r16(e), r16(e + 2), T, R, M))
     return out
 
@@ -183,7 +182,8 @@ rows = []        # по одному на (запись, уникальный с
 summary = []
 for lab, chip, rom, raw, scripts in recs:
     try:
-        vb0 = mg.Vbios(rom, 0); idx = mg.ramcfg_index(vb0.rom, raw); vb = mg.Vbios(rom, idx)
+        vb = mg.Vbios(rom, raw_strap=raw)
+        idx = vb.strap
     except Exception as e:
         print(f'{lab}: VBIOS не разобран ({type(e).__name__})'); continue
     if vb.b[vb.rammap] != 0x10: print(f'{lab}: таблица диапазонов версии {vb.b[vb.rammap]:#x} — не Fermi-формат, пропуск'); continue

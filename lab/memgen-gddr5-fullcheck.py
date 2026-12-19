@@ -164,6 +164,11 @@ def route(G, B, card, parts, want):
     cur = G.snap(lv, cur_real) if cur_real else None
     if cur is None: raise ValueError('память идёт на частоте, которой нет среди уровней VBIOS')
     if cur == want and cur_pll == B.want_pll(want): return None, 'память уже на месте'
+    for f in (cur, want):
+        B.level(f)
+        for k in {B.kinds.get(p, 0) for p in parts} - {0}:
+            B.kind_level(f, k)
+    B.voltage_nibble(top)
     if B.want_pll(want):
         if cur_pll: raise ValueError('PLL → PLL')
         notes = build(G, B, card, want, parts, 'vblank', top, None, None)[3]

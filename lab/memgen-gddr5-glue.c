@@ -839,6 +839,17 @@ lab_g5_auto_no(struct nvkm_subdev *subdev, bool made, bool once, const char *why
 {
 	u32 bad = made ? lab_g5_full_undo(subdev->device) : 0;
 
+	struct lab_g5 *g = &lab_g5_gen;
+
+	if (more && more == g->err && g->bad_mhz) {
+		const struct lab_g5_board *b = g->b;
+		s32 e = lab_g5_entry(b, g->bad_mhz);
+
+		if (e >= 0)
+			nvkm_warn(subdev, "LAB g5: strap %u, init %u, %u MHz, RAMCFG %u, TIMING %#x (count %u)\n",
+				  b->raw, b->init_col, g->bad_mhz, b->col[g->bad_slot],
+				  b->cfg[e].R[g->bad_slot][1], b->ntiming);
+	}
 	lab_g5_cauto_no++;
 	if (made)
 		nvkm_warn(subdev, "LAB g5 auto %s: REFUSED, no script of ours runs: %s%s%s. Asked for %u MHz. Our %u host writes before the script were taken back, the last one first (registers that do not hold again what they held: %u)%s. So far: generated %u steps, refused %u\n",
@@ -1463,7 +1474,7 @@ lab_g5_probe(struct gf100_ram *ram)
 	why = lab_g5_parse(bios->data, bios->size, raw, b, seen);
 	kvfree(seen);
 	if (why) {
-		nvkm_info(subdev, "LAB g5: the GDDR5 memory script generator does not apply to this card: %s\n", why);
+		nvkm_info(subdev, "LAB g5: the GDDR5 memory script generator does not apply to strap %u: %s\n", raw, why);
 		return;
 	}
 	lab_g5_ok = true;
@@ -1476,8 +1487,8 @@ lab_g5_probe(struct gf100_ram *ram)
 		p += scnprintf(lab_g5_buf + p, sizeof(lab_g5_buf) - p, "%s%u (%s)", i ? ", " : "", b->lv_mhz[i],
 			       !b->lv_mhz[i] ? "-" : lab_g5_tabs(b, b->lv_mhz[i]) < 0 ? "no tables" :
 			       lab_g5_want_pll(b, b->lv_mhz[i]) ? "PLL" : "divider");
-	nvkm_info(subdev, "LAB g5: GDDR5 memory scripts can be built from the VBIOS and the register state here. Memory strap %u; levels, MHz: %s; rammap entries %u, table sets %u; partitions by the hardware registers %x (0x022438=%08x 0x02243c=%08x 0x022554=%08x); registers 0x10076x: %08x %08x %08x (non-zero: second chip generation); training patterns by NVIDIA's rule: %s. lab_mem_g5=%u (2: dry run - at every recorded memory step the built script is compared with the recorded one in the log, nothing built is executed; 1: the same, and the PMU gets the built words where they are the recorded ones; 3: the run by our rules after the recorded first step; 4: everything by the generator, nothing from a recording; 0: off)\n",
-		  raw, lab_g5_buf, b->ncfg, b->nslot, lab_g5_hwparts(device), nvkm_rd32(device, 0x022438),
+	nvkm_info(subdev, "LAB g5: GDDR5 memory scripts can be built from the VBIOS and the register state here. Memory strap %u, init %u, RAMCFG %u; levels, MHz: %s; rammap entries %u, table sets %u; partitions by the hardware registers %x (0x022438=%08x 0x02243c=%08x 0x022554=%08x); registers 0x10076x: %08x %08x %08x (non-zero: second chip generation); training patterns by NVIDIA's rule: %s. lab_mem_g5=%u (2: dry run - at every recorded memory step the built script is compared with the recorded one in the log, nothing built is executed; 1: the same, and the PMU gets the built words where they are the recorded ones; 3: the run by our rules after the recorded first step; 4: everything by the generator, nothing from a recording; 0: off)\n",
+		  raw, b->init_col, b->col[0], lab_g5_buf, b->ncfg, b->nslot, lab_g5_hwparts(device), nvkm_rd32(device, 0x022438),
 		  nvkm_rd32(device, 0x02243c), nvkm_rd32(device, 0x022554), nvkm_rd32(device, 0x100760),
 		  nvkm_rd32(device, 0x100764), nvkm_rd32(device, 0x100768),
 		  b->pat_vbios ? "from the VBIOS tables" : "the constant table", lab_mem_g5);

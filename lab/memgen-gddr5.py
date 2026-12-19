@@ -47,24 +47,28 @@ O = 'O'      # писать, если значение отличается от
 
 # ---------------------------------------------------------------- плата: VBIOS и то, что читается из железа
 class Board:
-    def __init__(self, rom, raw_strap=None, idx=None, chip='?', lab='?'):
+    def __init__(self, rom, raw_strap=None, idx=None, chip='?', lab='?', *, gddr5=True):
         self.lab = lab; self.chip = chip; self.rom = rom
-        vb0 = mg.Vbios(rom, 0); self.idx = idx if idx is not None else mg.ramcfg_index(vb0.rom, raw_strap)
-        self.vb = vb = mg.Vbios(rom, self.idx)
-        self.bid = hashlib.sha256(open(rom, 'rb').read()).hexdigest()[:8] + f'/{self.idx}'
+        self.raw = raw_strap
+        self.vb = vb = mg.Vbios(rom, idx, raw_strap=raw_strap, gddr5=gddr5)
+        bios = vb.rom
+        self.idx = vb.strap
+        if vb.rom.r8(vb.timing) != 0x10 or vb.th < 4:
+            raise ValueError('invalid TIMING header')
+        self.bid = hashlib.sha256(vb.b).hexdigest()[:8] + f'/{self.idx}/{vb.init_col}/{raw_strap}'
         self.lv = {}
         for f in sorted(set(vb.mem.values())):
             try: T, R, M = vb.tables(f)
             except ValueError: continue
-            self.lv[f] = dict(f=f, T=bytes(T), R=bytes(R), M=bytes(M))
+            self.lv[f] = dict(f=f, T=T, R=R, M=M)
         self.flags = self._flags(); self.pll = self._plltab(); self.gpio = self._gpio(); self.cfgs = self._allcfg()
-        self.kinds, self.sets = self._memkinds(vb0.rom, raw_strap); self.vbk = {}
+        self.kinds, self.sets = self._memkinds(bios, raw_strap)
         # запись таблицы типов памяти для набора платы (BIT 'M' версии 2, указатель по смещению 3). Публично описаны
         # только тип памяти, ремешок и номер набора (апстрим, bios/M0203.c). По данным корпуса: старший полубайт
         # байта 1 — код производителя чипов (1 — Samsung, 3 — Elpida, 6 — Hynix: те же коды, что в открытых
         # заголовках NVIDIA, ctrl2080fb.h, MEMORYINFO_VENDOR_ID), байт 2 — ёмкость чипа (0x20 и 0x30 — у пар «тот же
         # ремешок, память вдвое больше»), байт 4 — вид памяти при смешанной набивке. Байт 3 не описан нигде.
-        self.mtype = self._mtype(vb0.rom, raw_strap)
+        self.mtype = self._mtype(bios, raw_strap)
         # НЕПОНЯТО, ПРАВИЛО ПО ОДНОЙ ПЛАТЕ: бит 3 байта 3 этой записи. В корпусе (2499 вариантов) он стоит у четырёх,
         # все — с кодом производителя 6; в записях такая плата одна (1c2d), и только у неё тренировка на уровне PLL
         # идёт в два приёма с переключением битов 10–11 регистра режима MR7 (см. generate). Таблицы уровней у 1c2d и
@@ -83,7 +87,16 @@ class Board:
         # семейство «большого» контроллера памяти (GF100/GF110 в записях): отличается набором шагов. Признак берётся из VBIOS,
         # не из названия чипа: бит 3 байта 8 записи rammap у уровней на делителе (по корпусу VBIOS он стоит у всех
         # вариантов этих двух чипов и ни у одного другого). НЕПОНЯТО: причинная связь не доказана — это наблюдение.
-        self.big = any(L['M'][8] & 0x08 for f, L in self.lv.items() if not self.want_pll(f))
+        self.big = False
+        for f in sorted(set(vb.mem.values())):
+            # This flag belongs to RAMMAP, independent of the TIMING reference.
+            L = next((row for row in self.cfgs if self.span(row)[0] <= f <= self.span(row)[1]), None)
+            if L is None: continue
+            if not f and self.flags.get(f) not in (1, 2):
+                raise ValueError('a level of 0 MHz without a clock source flag')
+            if not self.want_pll(f) and L['M'][8] & 0x08:
+                self.big = True
+                break
 
     def _memkinds(self, rom, raw_strap):
         """смешанная память: на плате могут стоять чипы двух видов (у GTX 550 Ti — как правило: один раздел 512 МБ и два
@@ -131,10 +144,9 @@ class Board:
 
     def kind_level(self, mhz, kind):
         """уровень из набора таблиц вида памяти kind (None — набора для такого вида в VBIOS нет)"""
-        if kind not in self.sets: return None
-        if kind not in self.vbk: self.vbk[kind] = mg.Vbios(self.rom, self.sets[kind])
-        try: T, R, M = self.vbk[kind].tables(mhz)
-        except ValueError: return None
+        if kind not in self.sets:
+            raise ValueError(f'active memory kind {kind} has no RAMCFG set')
+        T, R, M = self.vb.tables(mhz, self.sets[kind])
         return dict(f=mhz, T=bytes(T), R=bytes(R), M=bytes(M))
 
     def _gpio(self):
@@ -196,10 +208,8 @@ class Board:
         """все записи таблицы rammap (для набора этой платы), включая пустую запись-заглушку «0–0 МГц», если она есть"""
         vb = self.vb; out = []
         for i in range(vb.rc):
-            e = vb.rammap + vb.rh + i * (vb.rl + vb.rn * vb.rs)
-            M = vb.b[e:e + vb.rl]; R = vb.b[e + vb.rl + vb.strap * vb.rs:e + vb.rl + (vb.strap + 1) * vb.rs]
-            T = vb.b[vb.timing + vb.th + R[1] * vb.tl:vb.timing + vb.th + (R[1] + 1) * vb.tl] if R[1] != 0xff else bytes(vb.tl)
-            out.append(dict(T=bytes(T), R=bytes(R), M=bytes(M)))
+            T, R, M = vb.row(i)
+            out.append(dict(T=T, R=R, M=M))
         return out
 
     def varies(self, fn):
@@ -216,7 +226,7 @@ class Board:
 
     def entry(self, mhz):
         """запись таблицы rammap, в чей диапазон частот попадает mhz (заглушка «0–0» не в счёт); None — такой нет.
-        Запись без тайминга (байт 1 ramcfg = 0xff) возвращается с таймингом из нулей."""
+        У записи без доступных таймингов T равно None."""
         for L in self.cfgs:
             a, b = self.span(L)
             if b and a <= mhz <= b: return L
@@ -236,6 +246,15 @@ class Board:
     def level(self, mhz):
         if mhz in self.lv: return self.lv[mhz]
         T, R, M = self.vb.tables(mhz); return dict(f=mhz, T=bytes(T), R=bytes(R), M=bytes(M))
+
+    def voltage_nibble(self, mhz):
+        L = self.entry(mhz)
+        if L is None: raise ValueError('no RAMMAP range for voltage source')
+        if L['T'] is not None: return L['T'][24] & 7
+        # GF110 has a voltage-only range without a PERF level or a timing.
+        if L['R'][1] == 0xff and not any(f and self.entry(f) is L for f in self.vb.mem.values()):
+            return 0
+        raise mg.TimingError(f'{mhz} MHz, invalid voltage timing {L["R"][1]:#x}')
 
     def pll_calc(self, mhz):
         """коэффициенты опорной PLL и PLL памяти: перебор в пределах VBIOS, берётся наименьшая ошибка частоты (при равной
@@ -388,7 +407,6 @@ def generate(B, st, cur_real, tgt, parts, display=True, vsrc=None, wrap=None, ge
         k = B.kinds.get(p, 0)
         if not k: continue
         L2 = B.kind_level(tgt, k)
-        if L2 is None: notes.append(f'ВНЕ ПРАВИЛ: раздел {p} — память вида {k}, но набора таблиц для него в VBIOS не нашлось'); continue
         odd[p] = L2
         # в записях (одна плата, c13c) у второго набора отличались только CL (байт 2 тайминга) и байт 12 ramcfg, и отдельные
         # записи по разделу были для MR0, 0x10f294 и MR6. Остальные отличия — случай вне записей: о нём сказать
@@ -450,7 +468,7 @@ def generate(B, st, cur_real, tgt, parts, display=True, vsrc=None, wrap=None, ge
     # ---- напряжение питания памяти и поля, идущие с ним
     vd = B.gpio.get(0x18); dv = None
     if vsrc is not None:
-        Lv = B.entry(vsrc) or B.level(vsrc); g604, gnib = Lv['R'][4] & 3, Lv['T'][24] & 7
+        gnib = B.voltage_nibble(vsrc); g604 = B.entry(vsrc)['R'][4] & 3
         if vd:
             reg, sh, l0, l1 = vd; out = B.vddq_out(vsrc); nv = (cur(reg) & ~(1 << sh)) | out << sh
             if nv != cur(reg): dv = (reg, nv)
@@ -1059,7 +1077,9 @@ def policy(B, st, rec, tgt):
     other = [max(B.span(L)[0], 1) for L in B.cfgs if B.span(L)[1] and not any(B.span(L)[0] <= f <= B.span(L)[1] for f in B.lv)]
     for f in [tgt] + sorted(B.lv, reverse=True) + other:
         L = B.entry(f) or B.lv[f]
-        if (L['R'][4] & 3, L['T'][24] & 7) == have and (out is None or B.vddq_out(f) == out): return f, wrap
+        try: nib = B.voltage_nibble(f)
+        except ValueError: continue
+        if (L['R'][4] & 3, nib) == have and (out is None or B.vddq_out(f) == out): return f, wrap
     return None, wrap
 
 def pick_board(lab, S, inv, key, quiet=False):
@@ -1499,15 +1519,13 @@ def board_lines(B):
     pad = lambda x, n: (bytes(x) + bytes(n))[:n].hex()
     tabs = []
     for k in slots:
-        v = vb if k == 0 else mg.Vbios(B.rom, B.sets[k]); t = []
-        for i in range(v.rc):
-            e = v.rammap + v.rh + i * (v.rl + v.rn * v.rs)
-            M = v.b[e:e + v.rl]; R = v.b[e + v.rl + v.strap * v.rs:e + v.rl + (v.strap + 1) * v.rs]
-            T = v.b[v.timing + v.th + R[1] * v.tl:v.timing + v.th + (R[1] + 1) * v.tl] if R[1] != 0xff else bytes(v.tl)
-            if len(M) != v.rl or len(R) != v.rs or len(T) != v.tl: raise ValueError('таблица памяти выходит за конец образа')
-            t.append((M, R, T))
+        t = []
+        for i in range(vb.rc):
+            T, R, M = vb.row(i, B.sets[k])
+            t.append((M, R, T if T is not None else bytes(vb.tl)))
         tabs.append(t)
-    out.append(f'dims {vb.rs} {vb.rc} {len(slots)}')
+    out.append(f'dims {vb.rs} {vb.rc} {len(slots)} {vb.tc} {B.raw} {vb.init_col} ' +
+               ' '.join(str(B.sets[k]) for k in slots))
     out.append('partslot ' + ' '.join(str(x) for x in pslot))
     fl = sorted(B.flags.items())
     if len(fl) > 16: raise ValueError('уровней больше шестнадцати')
@@ -1668,7 +1686,7 @@ def stress_regions(B):
         add(e, vb.rl, 8); add(e + vb.rl + B.idx * vb.rs, vb.rs, 10)
         try: r1 = r8(e + vb.rl + B.idx * vb.rs + 1)
         except IndexError: r1 = 0xff
-        if r1 != 0xff: add(vb.timing + vb.th + r1 * vb.tl, vb.tl, 10)
+        if r1 < vb.tc: add(vb.timing + vb.th + r1 * vb.tl, vb.tl, 10)
         for k, s_ in B.sets.items():
             if k: add(e + vb.rl + s_ * vb.rs, vb.rs, 3)
     add(vb.timing, vb.th, 1); add(vb.po, 0x20, 1); add(rom.bit, 12, 1)

@@ -269,7 +269,7 @@ def host_finish(board, after, target):
 
 
 def memory_board(rom, raw):
-    board = g5.Board(str(rom), raw_strap=raw)
+    board = g5.Board(str(rom), raw_strap=raw, gddr5=False)
     bios = board.vb.rom
     ver, length, off = bios.ent['M']
     if ver != 2 or length < 5:

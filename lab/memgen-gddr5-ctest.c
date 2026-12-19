@@ -89,7 +89,10 @@ board_print(FILE *f, const struct lab_g5_board *b)
 	const struct lab_g5_gpio *gq;
 	int i, j, k;
 
-	fprintf(f, "dims %u %u %u\n", b->rs, b->ncfg, b->nslot);
+	fprintf(f, "dims %u %u %u %u %u %u", b->rs, b->ncfg, b->nslot, b->ntiming, b->raw, b->init_col);
+	for (i = 0; i < b->nslot; i++)
+		fprintf(f, " %u", b->col[i]);
+	fprintf(f, "\n");
 	fprintf(f, "partslot");
 	for (i = 0; i < 16; i++)
 		fprintf(f, " %u", b->part_slot[i]);
@@ -338,9 +341,17 @@ cases_main(const char *path)
 			nb++;
 			cfg = -1; npl = ngp = ndl = npat = 0;
 		} else if (!strncmp(p, "dims ", 5)) {
-			int rs, rc, ns;
-			sscanf(p + 5, "%d %d %d", &rs, &rc, &ns);
-			b->rs = rs; b->ncfg = rc; b->nslot = ns;
+			p += 5;
+			b->rs = strtoul(p, &p, 10);
+			b->ncfg = strtoul(p, &p, 10);
+			b->nslot = strtoul(p, &p, 10);
+			b->ntiming = strtoul(p, &p, 10);
+			b->raw = strtoul(p, &p, 10);
+			b->init_col = strtoul(p, &p, 10);
+			if (b->nslot > LAB_G5_SLOTS)
+				return 2;
+			for (i = 0; i < b->nslot; i++)
+				b->col[i] = strtoul(p, &p, 10);
 		} else if (!strncmp(p, "partslot ", 9)) {
 			p += 9;
 			for (i = 0; i < 16; i++)
@@ -682,12 +693,83 @@ mr0_test(void)
 	return 0;
 }
 
+/* A tiny synthetic BIT image. Strap 0 translates to init column 0.
+ * A secondary row precedes the primary. RAMCFG column 1 is the primary
+ * and its reference is exactly one past TIMING. Put a distinct byte
+ * there so a parser checking only the ROM length cannot pass. */
+static int
+timing_test(void)
+{
+	static struct lab_g5_board b;
+	u8 rom[1024] = {
+		[0x40] = 0xff, 0xb8, 'B', 'I', 'T', [0x49] = 6, 3,
+		[0x4c] = 'P', 2, 32, 0, 0x80, 0,
+		         'M', 2, 17, 0, 0xa0, 0,
+		         'C', 2, 4, 0, 0xc0, 0,
+		[0x80] = 0xd0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0,
+		[0x9c] = 0x40, 2,
+		[0xa0] = 2, 0xe0, 0, 0, 3,
+		[0xc0] = 0xf0, 0,
+		[0x100] = 0x10, 6, 14, 14, 2, 1,
+		[0x106] = 1, 0, 0xff, 0,
+		[0x115] = 0, [0x123] = 1,
+		[0x200] = 0x10, 4, 1, 25, 0x42,
+		[0x21d] = 0xa5,
+		[0x240] = 0x8f, 0x44, 0x06, 0x11, 0, 4, 1, 0x12, 0, 0, 0, 0x34,
+		[0x300] = 0x10, 5, 5, 2, 0,
+		[0x305] = 3, 0x10, 0, 0, 1,
+		[0x30a] = 3, 0x11, 0, 0, 0,
+	};
+	u8 seen[sizeof(rom) / 8] = { 0 };
+	const char *why;
+
+#define CHECK_G5(cond) do { if (!(cond)) { fprintf(stderr, "RAMCFG test failed: %s\n", #cond); return 1; } } while (0)
+	why = lab_g5_parse(rom, sizeof(rom), 0, &b, seen);
+	CHECK_G5(!why && !b.init_col && b.col[0] == 1 && b.col[1] == 0 && b.nslot == 2);
+	CHECK_G5(b.d644[0] == 0x12 && b.ntiming == 1);
+	CHECK_G5(b.cfg[0].T[0][0] == 0 && b.cfg[0].T[1][0] == 0x42);
+	G.b = &b;
+	G.parts = 1;
+	G.tgt = 135;
+	G.vsrc = 0;
+	G.err = NULL;
+	lab_g5_script(&G);
+	CHECK_G5(G.err && !G.nscr && G.bad_mhz == 135 && !G.bad_slot);
+	G.err = NULL;
+	CHECK_G5(!lab_g5_timing(&G, 135, true));
+	b.cfg[0].R[0][1] = 0xff;
+	G.err = NULL;
+	CHECK_G5(lab_g5_timing(&G, 135, true)); /* voltage only, no PERF level */
+	CHECK_G5(!lab_g5_timing(&G, 135, false));
+	b.nlv = 1;
+	b.lv_mhz[0] = 135;
+	G.err = NULL;
+	CHECK_G5(!lab_g5_timing(&G, 135, true));
+	b.cfg[0].R[0][1] = 0;
+	b.part_slot[1] = 1;
+	b.cfg[0].R[1][1] = 0xff;
+	G.err = NULL;
+	CHECK_G5(lab_g5_timing(&G, 135, false));
+	G.parts = 3;
+	CHECK_G5(!lab_g5_timing(&G, 135, false) && G.bad_slot == 1);
+	b.part_slot[1] = 0xff;
+	G.err = NULL;
+	CHECK_G5(!lab_g5_timing(&G, 135, false));
+	rom[0x303] = 1;
+	CHECK_G5(lab_g5_parse(rom, sizeof(rom), 0, &b, seen)); /* secondary only */
+	rom[0x304] = 3; /* another header format, no strap table lookup */
+	CHECK_G5(!lab_g5_parse(rom, sizeof(rom), 0, &b, seen) && !b.col[0]);
+	memset(&G, 0, sizeof(G));
+#undef CHECK_G5
+	return 0;
+}
+
 int
 main(int argc, char **argv)
 {
 	int i;
 
-	if (mr0_test())
+	if (mr0_test() || timing_test())
 		return 1;
 
 	for (i = 1; i < argc; i++) {

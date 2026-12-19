@@ -54,9 +54,26 @@ def formulas(FREQ):
         F[0x10fc20 + i * 0xc] = (0xffffffff, lambda T, R, M: lo(R[0x0a]))
     return F
 
+class TimingError(ValueError):
+    """The range exists but has no usable timing."""
+
 class Vbios:
-    def __init__(self, path, strap):
-        self.b = b = open(path, 'rb').read(); self.rom = vd.Rom(b); self.strap = strap
+    class NoRange(ValueError):
+        """RAMMAP has no range covering the requested frequency."""
+
+    def __init__(self, path, strap=None, *, raw_strap=None, gddr5=False):
+        # The positional argument is an explicit column for offline comparisons.
+        # With a hardware strap, resolve both columns from the same ROM image.
+        with open(path, 'rb') as f:
+            self.b = b = f.read()
+        self.rom = vd.Rom(b)
+        self.raw_strap = raw_strap
+        if strap is None:
+            if raw_strap is None:
+                raise ValueError('missing memory strap or RAMCFG column')
+            strap = ramcfg_index(self.rom, raw_strap, gddr5=gddr5)
+        self.strap = strap
+        self.init_col = devinit_index(self.rom, raw_strap) if raw_strap is not None else strap
         r8, r16, r32 = self.rom.r8, self.rom.r16, self.rom.r32
         self.po = self.rom.A(self.rom.ent['P'][2])
         self.rammap, self.timing = self.rom.A(r32(self.po + 4)), self.rom.A(r32(self.po + 8))
@@ -74,13 +91,15 @@ class Vbios:
         # сценарий BIT P + 0x1c (группы 0x8f по ремешку) — тоже формулы-константы по ремешку
         self.unk1c = {}
         cntM = self.rom.ramcfg_count()
+        if raw_strap is not None and cntM and self.init_col >= cntM:
+            raise ValueError('invalid init strap translation')
         o = r16(self.po + 0x1c)
         if o:
             o = self.rom.A(o)
             while o < len(b) and r8(o) == 0x8f:
                 addr, incr, num = r32(o + 1), r8(o + 5), r8(o + 6); o += 7
                 for k2 in range(num):
-                    self.unk1c[addr + k2 * incr] = r32(o + 4 * strap); o += 4 * cntM
+                    self.unk1c[addr + k2 * incr] = r32(o + 4 * self.init_col); o += 4 * cntM
         # devinit по ремешку: состояние регистров после POST — записи скриптов инициализации по порядку (zm_* ставят
         # значение, nv_reg/andn/or — по маске, ram_restrict — запись нашего ремешка); операции, зависящие от чтений
         # (copy_nv_reg, xlat, zm_mask_add), пропускаются — такие регистры помечены как неточные
@@ -93,7 +112,7 @@ class Vbios:
             op = w.get('op'); a = w.get('reg')
             if op in ('zm_reg', 'zm_reg_sequence', 'zm_reg_group', 'zm_reg16', 'macro', 'zm_reg_indirect'): self.devinit[a] = w['val']
             elif op == 'ram_restrict_zm_reg_group':
-                if w.get('strap') != strap: continue
+                if w.get('strap') != self.init_col: continue
                 self.devinit[a] = val = w['val']
                 if a in (0x10f300, 0x110300) and not (val & ~0xf7f) and val & 7:
                     slot = int(a == 0x110300)
@@ -102,32 +121,68 @@ class Vbios:
             elif op == 'andn_reg': self.devinit[a] = self.devinit.get(a, 0) & ~w['mask'] & 0xffffffff
             elif op == 'or_reg': self.devinit[a] = self.devinit.get(a, 0) | w['mask']
             elif op in ('copy_nv_reg', 'xlat', 'zm_mask_add', 'copy_zm_reg', 'idx_addr_latched', 'reset'): self.devinit_unsure.add(a)
-    def tables(self, mhz):
-        r8, r16 = self.rom.r8, self.rom.r16
+    def row(self, i, column=None):
+        """Keep missing and out-of-table references in RAMCFG. Never read the next table as TIMING."""
+        col = self.strap if column is None else column
+        if not 0 <= col < self.rn:
+            raise ValueError('invalid RAMCFG column')
+        e = self.rammap + self.rh + i * (self.rl + self.rn * self.rs)
+        off = e + self.rl + col * self.rs
+        M, R = self.b[e:e + self.rl], self.b[off:off + self.rs]
+        if len(M) != self.rl or len(R) != self.rs or len(R) < 2:
+            raise ValueError('truncated RAMMAP or RAMCFG')
+        if R[1] >= self.tc:
+            return None, R, M
+        off = self.timing + self.th + R[1] * self.tl
+        T = self.b[off:off + self.tl]
+        if len(T) != self.tl:
+            raise ValueError('truncated TIMING entry')
+        return T, R, M
+
+    def tables(self, mhz, column=None):
+        r16 = self.rom.r16
         for i in range(self.rc):
             e = self.rammap + self.rh + i * (self.rl + self.rn * self.rs)
-            if r16(e) <= mhz <= r16(e + 2):
-                M = self.b[e:e + self.rl]; R = self.b[e + self.rl + self.strap * self.rs:e + self.rl + (self.strap + 1) * self.rs]
-                T = self.b[self.timing + self.th + R[1] * self.tl:self.timing + self.th + (R[1] + 1) * self.tl] if R[1] != 0xff else bytes(self.tl)
+            if r16(e + 2) and r16(e) <= mhz <= r16(e + 2):
+                T, R, M = self.row(i, column)
+                if T is None:
+                    col = self.strap if column is None else column
+                    raise TimingError(f'{mhz} MHz, RAMCFG {col}, TIMING {R[1]:#x} (count {self.tc})')
                 return T, R, M
-        raise ValueError(f'нет записи rammap для {mhz} МГц')
+        raise self.NoRange(f'нет записи rammap для {mhz} МГц')
 
-def ramcfg_index(rom, raw_strap):
-    """сырой ремешок (биты 2–5 регистра 0x101000) -> индекс ramcfg, как nvbios_ramcfg_index (BIT M v2: таблица M0203 или xlat)"""
+def devinit_index(rom, raw_strap):
+    """Column for grouped 0x8f writes, including the BIT P + 0x1c script."""
+    if not 0 <= raw_strap <= 15:
+        raise ValueError('invalid memory strap')
     if 'M' not in rom.ent: return raw_strap
     ver, ln, off = rom.ent['M']; o = rom.A(off)
-    if ver == 2 and ln >= 7:
-        t = rom.r16(o + 3)
-        if t:
-            t = rom.A(t)
-            if rom.r8(t) == 0x10:
-                hdr, el, cnt, typ = rom.r8(t + 1), rom.r8(t + 2), rom.r8(t + 3), rom.r8(t + 4)
-                for i in range(cnt):
-                    e = t + hdr + i * el
-                    if (rom.r8(e) & 0x0f) == (typ & 0x0f) and (rom.r8(e) >> 4) == raw_strap:
-                        return rom.r8(e + 1) & 0x0f
     xlat = rom.r16(o + 1) if ver == 2 and ln >= 3 else (rom.r16(o + 3) if ver == 1 and ln >= 5 else 0)
     return rom.r8(rom.A(xlat) + raw_strap) if xlat else raw_strap
+
+def ramcfg_index(rom, raw_strap, *, gddr5=False):
+    """M0203 header type 0 maps a strap to a set. Entry type 3 means GDDR5."""
+    fallback = devinit_index(rom, raw_strap)
+    if 'M' not in rom.ent: return fallback
+    ver, ln, off = rom.ent['M']; o = rom.A(off)
+    if ver != 2 or ln < 7 or not rom.r16(o + 3): return fallback
+    t = rom.A(rom.r16(o + 3))
+    if rom.r8(t) != 0x10: return fallback
+    hdr, el, cnt, typ = rom.b[t + 1:t + 5]
+    if hdr < 5 or el < 2: raise ValueError('invalid memory type table dimensions')
+    if typ != 0: return fallback
+    secondary = False
+    for i in range(cnt):
+        e = t + hdr + i * el
+        if rom.r8(e) >> 4 != raw_strap: continue
+        if gddr5:
+            if rom.r8(e) & 15 != 3: continue
+            if el >= 5 and rom.r8(e + 4):
+                secondary = True
+                continue
+        return rom.r8(e + 1) & 15
+    if secondary: raise ValueError('GDDR5 strap describes secondary memory only')
+    return fallback
 
 def decode(w):
     i, ops = 0, []

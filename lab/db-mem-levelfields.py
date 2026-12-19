@@ -25,7 +25,7 @@ for lab, d in sorted(S.items()):
     rs = roms(lab); raw = {(int(s, 16) >> 2) & 0xf for s in inv[lab]['strap']}
     if len(rs) != 1 or len(raw) != 1: stat['трасса пропущена (образ/ремешок)'] += 1; continue
     try:
-        vb0 = mg.Vbios(rs[0], 0); vb = mg.Vbios(rs[0], mg.ramcfg_index(vb0.rom, raw.pop()))
+        vb = mg.Vbios(rs[0], raw_strap=raw.pop(), gddr5=True)
     except Exception: stat['VBIOS не разобран'] += 1; continue
     lv = {}
     for l, f in vb.mem.items():

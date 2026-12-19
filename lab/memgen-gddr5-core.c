@@ -101,14 +101,15 @@ struct lab_g5_gpio {			/* a memory GPIO line from the DCB table */
 struct lab_g5_cfg {			/* one rammap entry (a frequency range) and what hangs on it */
 	u8 M[16];			/* the rammap entry: bytes 0-3 are the range, MHz */
 	u8 R[LAB_G5_SLOTS][16];		/* ramcfg entry: [0] of the board's table set, [1..] of the other memory kinds */
-	u8 T[LAB_G5_SLOTS][32];		/* timing entry the ramcfg entry points to (zeros when it points nowhere) */
+	u8 T[LAB_G5_SLOTS][32];		/* copied only for valid references; check R[slot][1] before use */
 };
 
 /* A board the way the generator sees it: everything it takes from the VBIOS. Filled by lab_g5_parse(). */
 struct lab_g5_board {
 	u32 init_mr0[2]; /* selected common / partition 0 timings: 0 absent, ~0u conflicting */
 	u8  rs;					/* length of a ramcfg entry: 12..16 */
-	u8  ncfg, nslot, nlv;
+	u8  ncfg, nslot, nlv, ntiming;
+	u8  raw, init_col, col[LAB_G5_SLOTS];	/* strap, 0x8f column and RAMCFG columns */
 	u8  part_slot[LAB_G5_PARTS];		/* table set of a partition's memory: 0 the board's own, 0xff none in the VBIOS */
 	u16 lv_mhz[LAB_G5_LEVELS];		/* memory frequencies of the level table, ascending */
 	u8  lv_flag[LAB_G5_LEVELS];		/* clock source the table names for them: 1 PLL, 2 divider, 0 not said */
@@ -148,6 +149,7 @@ struct lab_g5 {
 	u8  bootk[LAB_G5_BOOT_MAX];					/* LAB_G5_BOOT_* of each */
 	u32 nscr, npre, npost, nboot;
 	u32 notes;		/* bits LAB_G5_N_* */
+	u32 bad_mhz, bad_slot;	/* diagnostic for a missing or invalid timing reference */
 	const char *err;	/* not NULL: nothing above is valid */
 	bool on_pll, tgt_pll;	/* memory clock source now and after */
 	u32 coef, rcoef, div;	/* 0x132004 and 0x10fe24 words (PLL target), divider field (divider target) */
@@ -435,6 +437,60 @@ lab_g5_entry(const struct lab_g5_board *b, u32 mhz)
 			return i;
 	}
 	return -1;
+}
+
+/* 0xff names no timing. A range without a PERF level may still be a
+ * voltage-only source (GF110): RAMCFG supplies voltage, T[24] contributes
+ * zero. An index past the table is never a voltage-only sentinel. */
+static bool
+lab_g5_voltage_only(const struct lab_g5_board *b, u32 e)
+{
+	u32 i;
+
+	if (b->cfg[e].R[0][1] != 0xff)
+		return false;
+	for (i = 0; i < b->nlv; i++)
+		if (b->lv_mhz[i] && lab_g5_entry(b, b->lv_mhz[i]) == (s32)e)
+			return false;
+	return true;
+}
+
+static bool
+lab_g5_timing(struct lab_g5 *g, u32 mhz, bool voltage)
+{
+	const struct lab_g5_board *b = g->b;
+	s32 e = lab_g5_entry(b, mhz);
+	u32 slot, p, need = 1;
+
+	if (e < 0) {
+		lab_g5_fail(g, "no RAMMAP range for the requested frequency");
+		return false;
+	}
+	if (voltage && lab_g5_voltage_only(b, e))
+		return true;
+	if (!voltage) {
+		for (p = 0; p < LAB_G5_PARTS; p++) {
+			if (!(g->parts & (1u << p)))
+				continue;
+			slot = b->part_slot[p];
+			if (slot >= b->nslot) {
+				lab_g5_fail(g, "active partition has no RAMCFG set");
+				return false;
+			}
+			need |= 1u << slot;
+		}
+	}
+	for (slot = 0; slot < b->nslot; slot++) {
+		u8 ref = b->cfg[e].R[slot][1];
+
+		if ((need & (1u << slot)) && ref >= b->ntiming) {
+			g->bad_mhz = mhz;
+			g->bad_slot = slot;
+			lab_g5_fail(g, ref == 0xff ? "missing TIMING reference" : "TIMING index past table");
+			return false;
+		}
+	}
+	return true;
 }
 
 /* the rammap entry of the lowest frequency range */
@@ -784,6 +840,7 @@ lab_g5_start(struct lab_g5 *g)
 	lab_g5_reset(g);
 	g->nscr = g->npre = g->npost = g->nboot = 0;
 	g->notes = 0;
+	g->bad_mhz = g->bad_slot = 0;
 	g->err = NULL;
 	g->coef = g->rcoef = g->div = 0;
 	g->on_pll = g->tgt_pll = false;
@@ -971,11 +1028,9 @@ lab_g5_script(struct lab_g5 *g)
 	g->pending = 0;
 	g->run = -1;
 	g->nscr = 0;
-	e = lab_g5_entry(b, g->tgt);
-	if (e < 0) {
-		lab_g5_fail(g, "no rammap entry for the target frequency");
+	if (!lab_g5_timing(g, g->tgt, false) || (g->vsrc && !lab_g5_timing(g, g->vsrc, true)))
 		return;
-	}
+	e = lab_g5_entry(b, g->tgt);
 	M = b->cfg[e].M; R = b->cfg[e].R[0]; T = b->cfg[e].T[0];
 	tgt_pll = lab_g5_want_pll(b, g->tgt);
 
@@ -984,10 +1039,6 @@ lab_g5_script(struct lab_g5 *g)
 	for (p = 0; p < LAB_G5_PARTS; p++) {
 		if (!(g->parts & (1u << p)) || !b->part_slot[p])
 			continue;
-		if (b->part_slot[p] >= b->nslot) {
-			g->notes |= 1u << LAB_G5_N_KIND_NOSET;
-			continue;
-		}
 		g->odd |= 1u << p;
 		/* In the recordings (one board) the second set differed in CL (timing byte 2) and ramcfg byte 12 only, and
 		 * the per-partition writes were MR0, 0x10f294 and MR6. Any other difference is a case the recordings do
@@ -1054,12 +1105,8 @@ lab_g5_script(struct lab_g5 *g)
 	/* ---- memory supply voltage and the fields that travel with it */
 	if (g->vsrc) {
 		ev = lab_g5_entry(b, g->vsrc);
-		if (ev < 0) {
-			lab_g5_fail(g, "no rammap entry for the voltage source frequency");
-			return;
-		}
 		g604 = b->cfg[ev].R[0][4] & 3;
-		gnib = b->cfg[ev].T[0][24] & 7;
+		gnib = b->cfg[ev].R[0][1] == 0xff ? 0 : b->cfg[ev].T[0][24] & 7;
 		if (vd->have) {
 			out = ((b->cfg[ev].R[0][4] & 8) ? vd->log0 : vd->log1) & 1;	/* bit 3: lowered voltage, state 0 */
 			v = lab_g5_cur(g, vd->reg);
@@ -2007,7 +2054,7 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 	struct lab_g5_pll *pq;
 	u32 rh, rl, rs, rn, rc, th, tl, ph, pl, pss, psn, pc, rcm = 0, idx, i, j, k, n, v, id, lid, mhz, flag, line, func;
 	u32 hd, cnt, ln, typ, info, i1, gver, ghdr, gcnt, glen, incr, num, kind, set, nk = 0, kk[3], ks[3], pkind[16], npk = 0;
-	u32 sets[LAB_G5_SLOTS], lo, hi, f, avail;
+	u32 lo, hi, f, avail;
 	u64 base = 0, off, p, bit, po, rammap, timing, perf, o, e, t, q, d, data, dcb, gp, addr;
 	u8 live[32], *dst;
 	bool found = false, over = false, pll;
@@ -2075,7 +2122,11 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 	timing = base + lab_g5_r32(r, po + 8);
 	rh = lab_g5_r8(r, rammap + 1); rl = lab_g5_r8(r, rammap + 2); rs = lab_g5_r8(r, rammap + 3);
 	rn = lab_g5_r8(r, rammap + 4); rc = lab_g5_r8(r, rammap + 5);
-	th = lab_g5_r8(r, timing + 1); lab_g5_r8(r, timing + 2); tl = lab_g5_r8(r, timing + 3);
+	if (lab_g5_r8(r, timing) != 0x10)
+		return "unsupported TIMING table version";
+	th = lab_g5_r8(r, timing + 1); b->ntiming = lab_g5_r8(r, timing + 2); tl = lab_g5_r8(r, timing + 3);
+	if (th < 4)
+		return "invalid TIMING header length";
 	perf = base + lab_g5_r32(r, po);
 	ph = lab_g5_r8(r, perf + 1); pl = lab_g5_r8(r, perf + 2); pss = lab_g5_r8(r, perf + 3);
 	psn = lab_g5_r8(r, perf + 4); pc = lab_g5_r8(r, perf + 5);
@@ -2090,35 +2141,49 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 			rcm = lab_g5_r8(r, base + bM.off);
 	}
 
-	/* raw strap -> index of the board's ramcfg set, as nvbios_ramcfg_index() (memory type table, else the xlat table) */
-	idx = raw;
+	/* INIT_RAM_RESTRICT_ZM_REG_GROUP (0x8f) uses the strap translation
+	 * table, including the delay script. RAMMAP has its own selector.
+	 * M0203 header byte 4 describes the mapping, entry byte 0 the memory. */
+	if (raw > 15)
+		return "invalid memory strap";
+	b->raw = raw;
+	b->init_col = raw;
 	if (bM.have) {
 		o = base + bM.off;
-		found = false;
-		if (bM.ver == 2 && bM.len >= 7) {
-			t = lab_g5_r16(r, o + 3);
-			if (t) {
-				t += base;
-				if (lab_g5_r8(r, t) == 0x10) {
-					hd = lab_g5_r8(r, t + 1); ln = lab_g5_r8(r, t + 2); cnt = lab_g5_r8(r, t + 3);
-					typ = lab_g5_r8(r, t + 4);
-					for (i = 0; i < cnt && !r->bad; i++) {
-						e = t + hd + (u64)i * ln;
-						v = lab_g5_r8(r, e);
-						if ((v & 0x0f) == (typ & 0x0f) && (v >> 4) == raw) {
-							idx = lab_g5_r8(r, e + 1) & 0x0f;
-							found = true;
-							break;
-						}
+		v = (bM.ver == 2 && bM.len >= 3) ? lab_g5_r16(r, o + 1) :
+		    (bM.ver == 1 && bM.len >= 5) ? lab_g5_r16(r, o + 3) : 0;
+		if (v)
+			b->init_col = lab_g5_r8(r, base + v + raw);
+	}
+	if (r->bad || (rcm && b->init_col >= rcm))
+		return "invalid init strap translation";
+	idx = b->init_col;
+	if (bM.have && bM.ver == 2 && bM.len >= 7) {
+		o = base + bM.off;
+		t = lab_g5_r16(r, o + 3);
+		if (t && lab_g5_r8(r, base + t) == 0x10) {
+			bool secondary = false;
+
+			t += base;
+			hd = lab_g5_r8(r, t + 1); ln = lab_g5_r8(r, t + 2); cnt = lab_g5_r8(r, t + 3);
+			if (hd < 5 || ln < 2)
+				return "invalid memory type table dimensions";
+			if (lab_g5_r8(r, t + 4) == 0) {
+				for (i = 0; i < cnt; i++) {
+					e = t + hd + (u64)i * ln;
+					v = lab_g5_r8(r, e);
+					if ((v >> 4) != raw || (v & 0x0f) != 3)
+						continue;
+					if (ln >= 5 && lab_g5_r8(r, e + 4)) {
+						secondary = true;
+						continue;
 					}
+					idx = lab_g5_r8(r, e + 1) & 0x0f;
+					break;
 				}
+				if (i == cnt && secondary)
+					return "GDDR5 strap describes secondary memory only";
 			}
-		}
-		if (!found && !r->bad) {
-			v = (bM.ver == 2 && bM.len >= 3) ? lab_g5_r16(r, o + 1) :
-			    (bM.ver == 1 && bM.len >= 5) ? lab_g5_r16(r, o + 3) : 0;
-			if (v)
-				idx = lab_g5_r8(r, base + v + raw);
 		}
 	}
 	if (r->bad)
@@ -2169,7 +2234,7 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 			addr = lab_g5_r32(r, o + 1); incr = lab_g5_r8(r, o + 5); num = lab_g5_r8(r, o + 6);
 			o += 7;
 			for (k = 0; k < num && !r->bad; k++, o += 4 * (u64)rcm) {
-				v = lab_g5_r32(r, o + 4 * (u64)idx);
+				v = lab_g5_r32(r, o + 4 * (u64)b->init_col);
 				d = addr + (u64)k * incr;
 				if (d < LAB_G5_PART0 || d >= LAB_G5_PART1)
 					continue;
@@ -2187,7 +2252,7 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 	if (r->bad)
 		return "delay script past the end of the image";
 
-	lab_g5_devinit(r, &bI, rcm, idx, seen, b);
+	lab_g5_devinit(r, &bI, rcm, b->init_col, seen, b);
 	if (r->bad)
 		return "init scripts past the end of the image or nested too deep";
 
@@ -2372,7 +2437,7 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 	if (over)
 		return "more memory kinds or levels than the generator holds";
 	/* table sets: slot 0 the board's own, then the other kinds in ascending order of the kind's number */
-	sets[0] = idx;
+	b->col[0] = idx;
 	b->nslot = 1 + nk;
 	/* sort the kinds (at most three) */
 	for (i = 0; i < nk; i++) {
@@ -2384,9 +2449,9 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 		}
 	}
 	for (i = 0; i < nk; i++)
-		sets[1 + i] = ks[i];
+		b->col[1 + i] = ks[i];
 	for (i = 0; i < b->nslot; i++)
-		if (sets[i] >= rn)
+		if (b->col[i] >= rn)
 			return "the ramcfg table has no set with the number the VBIOS names";
 	for (i = 0; i < LAB_G5_PARTS; i++) {
 		b->part_slot[i] = 0;
@@ -2408,9 +2473,9 @@ lab_g5_parse(const u8 *rom, u32 len, u32 raw, struct lab_g5_board *b, u8 *seen)
 		for (j = 0; j < b->nslot; j++) {
 			dst = b->cfg[i].R[j];
 			for (k = 0; k < rs; k++)
-				dst[k] = lab_g5_r8(r, e + rl + (u64)sets[j] * rs + k);
-			if (dst[1] == 0xff)
-				continue;	/* no timing entry: zeros */
+				dst[k] = lab_g5_r8(r, e + rl + (u64)b->col[j] * rs + k);
+			if (dst[1] >= b->ntiming)
+				continue;	/* includes 0xff; reject only if the step needs this entry */
 			for (k = 0; k < tl; k++)
 				b->cfg[i].T[j][k] = lab_g5_r8(r, timing + th + (u64)dst[1] * tl + k);
 		}
@@ -2675,6 +2740,11 @@ lab_g5_route(struct lab_g5 *g, u32 want, u32 (*mind)[2], u32 nmind)
 	want_pll = lab_g5_want_pll(b, want);
 	if (cur == want && g->on_pll == want_pll)
 		return LAB_G5_ROUTE_THERE;
+	/* Validate both ends before the first leg, even when a divider
+	 * step comes first. The script builder checks the actual leg too. */
+	if (!lab_g5_timing(g, cur, false) || !lab_g5_timing(g, want, false) ||
+	    !lab_g5_timing(g, top, true))
+		return -1;
 	if (want_pll) {
 		if (g->on_pll) {
 			lab_g5_fail(g, "PLL -> PLL: never recorded");
@@ -2814,7 +2884,7 @@ lab_g5_classify(struct lab_g5 *g, const u32 *w, u32 n, struct lab_g5_rec *r)
 		cnt = 0;
 		for (i = 0; i < b->nlv; i++) {
 			e = lab_g5_tabs(b, b->lv_mhz[i]);
-			if (e < 0)
+			if (e < 0 || b->cfg[e].R[0][1] >= b->ntiming)
 				continue;
 			T = b->cfg[e].T[0];
 			if (((u32)T[9] << 24 | (u32)T[7] << 17 | (u32)T[5] << 8 | T[3]) != twv)
@@ -2868,6 +2938,8 @@ lab_g5_classify(struct lab_g5 *g, const u32 *w, u32 n, struct lab_g5_rec *r)
 		if (e < 0)
 			continue;
 		R = b->cfg[e].R[0];
+		if (R[1] >= b->ntiming && !lab_g5_voltage_only(b, e))
+			continue;
 		T = b->cfg[e].T[0];
 		if ((u32)(R[4] & 3) != ((a604 >> 8) & 3) || (u32)(T[24] & 7) != ((a614 >> 28) & 7))
 			continue;
