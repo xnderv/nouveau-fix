@@ -1,0 +1,8 @@
+PACKAGE_NAME="nouveau-fix"
+PACKAGE_VERSION="@VERSION@"
+AUTOINSTALL="yes"
+BUILT_MODULE_NAME[0]="nouveau"
+BUILT_MODULE_LOCATION[0]="nouveau/"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+MAKE[0]="bash dkms/build.sh ${kernelver} ${kernel_source_dir} ${PACKAGE_VERSION} ${parallel_jobs:-4}"
+PRE_INSTALL="dkms/check-slot.sh ${install_tree:-/lib/modules}/${kernelver}"

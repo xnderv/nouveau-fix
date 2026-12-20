@@ -17,6 +17,14 @@ Look for **42/42** GF108 and **5/5** GF116 DDR3 cases. For GDDR5, **229/229**
 is agreement with our model. Against the 135 newer NVIDIA scripts, 127 match
 exactly. [What differs and why it matters](fermi-results.md#offline-checks)
 
+## Check patch compatibility
+
+[GitHub Actions](../.github/workflows/patches.yml) checks the series on pushes to main,
+pull requests and daily against Linux LTS, stable, mainline and three reference releases.
+It applies the packaged patches and rejects fuzz. Compilation and hardware tests are separate.
+Run `bash lab/check-tester-patches.sh stable` or pass a local Linux source directory instead.
+The check works on a temporary copy.
+
 ## Follow one transition
 
 The power management unit (PMU) samples graphics, copy and video activity. The kernel selects a performance

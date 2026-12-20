@@ -24,6 +24,10 @@ For an existing checkout, run `git pull --ff-only` in it first. Check the chip i
 [hardware table](fermi-results.md#generated-memory-transitions). Some GeForce models, including the GT 730, also shipped with other
 GPU architectures. Keep the card-report archive containing your VBIOS private.
 
+Choose **one** installation method. For automatic rebuilds on kernel updates,
+follow the [DKMS guide](DKMS.md) and resume at [Check that it runs](#check-that-it-runs).
+For a manual installation on the running kernel, run
+
 ```bash
 bash lab/tester-build.sh
 bash lab/tester-build.sh install
@@ -123,8 +127,9 @@ If everything worked, say so.
 
 ## Remove the tester build
 
-Run `bash lab/tester-build.sh remove` from the checkout and reboot. If you cannot reach the desktop, see
-[boot recovery](boot-recovery.md).
+For a manual install, run `bash lab/tester-build.sh remove` and reboot.
+For DKMS, [remove the registration and refresh the boot images](DKMS.md#remove-or-update).
+If you cannot reach the desktop, see [boot recovery](boot-recovery.md).
 
 ## Share card data
 

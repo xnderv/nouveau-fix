@@ -36,6 +36,9 @@ If you use NVIDIA 390, check which driver is loaded before testing Nouveau.
 a [way to boot the stock driver](docs/boot-recovery.md). Check the chip first.
 Several models, including the GT 730, also shipped with other GPUs.
 
+[Build for one kernel](docs/TESTING-core.md#build-and-install) or
+[use DKMS for automatic rebuilds](docs/DKMS.md).
+
 The tester build enables automatic core control by default. To run generated
 memory transitions, follow the [DDR3](docs/TESTING-memory-ddr3.md) or
 [GDDR5](docs/TESTING-memory-gddr5.md) guide. No NVIDIA recording is required.

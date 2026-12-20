@@ -1,12 +1,15 @@
 # Return to the distribution driver
 
-The [tester installer](../lab/tester-build.sh) adds a separate module for the running kernel
-and updates its boot image. It **does not set up automatic rollback**. Before installing,
-keep a working kernel without the tester module or another way to reach a shell.
+Neither installation method sets up automatic rollback. Keep a way to reach a shell.
+DKMS may rebuild for several kernels, including one you intended to use for recovery.
 
 ## If you can reach a terminal
 
-Run these commands from the checkout on the **kernel where you installed the module**.
+**DKMS** users should [remove the DKMS registration](DKMS.md#remove-or-update)
+and rebuild each affected boot image. This works from a different kernel on the same system.
+
+**Manual install** users should run these commands from the checkout on the
+**kernel where they installed the module**.
 
 ```bash
 uname -r
@@ -20,8 +23,8 @@ The path should no longer contain `updates/nouveau-fix`.
 
 ## If the screen goes black or the machine freezes
 
-1. Boot a known working kernel if available. Running `remove` there affects only that
-   kernel. Record which kernel needs recovery.
+1. Boot a known working kernel if available. The manual installer’s `remove` affects
+   only the running kernel. Record which kernel needs recovery.
 2. To reach a shell on the affected kernel, edit that boot entry **for one boot**
    and append [`module_blacklist=nouveau`](https://docs.kernel.org/admin-guide/kernel-parameters.html).
    This prevents Nouveau from loading. Use a text console or an existing SSH connection

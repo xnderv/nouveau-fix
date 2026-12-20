@@ -1,0 +1,30 @@
+name: Nouveau patch compatibility
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  patches:
+    name: Apply to Linux ${{ matrix.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep a reference for each clock patch alongside the moving targets.
+        ref: [v7.0.14, v7.2.11, v7.3.10, linux-6.12.y, linux-6.18.y, stable, master]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the packaged tester series
+        env:
+          REF: ${{ matrix.ref }}
+        run: bash lab/check-tester-patches.sh "$REF"

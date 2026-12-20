@@ -5,10 +5,6 @@
 # --check-upstream reports what the kernel needs without changing its sources.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
-src=$1
-logs=$2
-series=$3
-shift 3
 upstream="$KIT/docs/upstream"
 fixes=(
     "$upstream/v2-0001-drm-nouveau-idle-channel-before-engobj-dtor.patch"
@@ -17,6 +13,19 @@ fixes=(
     "$upstream/v1-0001-drm-nouveau-pmu-propagate-memx-send-errors.patch"
     "$upstream/v1-0002-drm-nouveau-fb-propagate-gf100-ram-exec-errors.patch"
 )
+# Use this same file list for the DKMS snapshot.
+clock_path=lab/0002-LAB-fermi-reclock-instrumented.patch
+load_path=patches/0004-LAB-pmu-perf-load.patch
+memory_path=lab/0007-LAB-fermi-memory-reclock.patch
+if [[ ${1:-} == --list ]]; then
+    cd "$KIT"
+    printf '%s\n' "${fixes[@]#"$KIT"/}" "$clock_path" "${clock_path%.patch}"-v*.patch "$load_path" "$memory_path"
+    exit 0
+fi
+src=$1
+logs=$2
+series=$3
+shift 3
 mkdir -p "$logs"
 # Each mail patch has Linux-root paths. Match all hunks without fuzz.
 # A failed forward application alone is not evidence of a backport.
@@ -48,11 +57,11 @@ for p in "${fixes[@]}"; do
 done
 if [[ $series == --upstream-only || $series == --check-upstream ]]; then exit "$result"; fi
 
-clock="$series/lab/0002-LAB-fermi-reclock-instrumented.patch"
+clock="$series/$clock_path"
 patches=(
     "$clock"
-    "$series/patches/0004-LAB-pmu-perf-load.patch"
-    "$series/lab/0007-LAB-fermi-memory-reclock.patch"
+    "$series/$load_path"
+    "$series/$memory_path"
     "$@"
 )
 for p in "${patches[@]}"; do

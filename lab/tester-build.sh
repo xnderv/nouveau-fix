@@ -16,6 +16,14 @@ WORK="${WORK:-$HOME/nouveau-fix-build/$KVER}"
 SLOT="/lib/modules/$KVER/updates/nouveau-fix/nouveau.ko"
 die() { echo "STOP: $*"; exit 1; }
 
+# Keep ownership and removal unambiguous if the DKMS option was chosen.
+if [[ ${1:-} == install || ( ${1:-} == remove && ! -e $SLOT ) ]]; then
+    if command -v dkms >/dev/null; then
+        registered=$(dkms status -m nouveau-fix) || die "Could not check DKMS status"
+        [[ -z $registered ]] || die "Use the DKMS removal steps in docs/DKMS.md first: $registered"
+    fi
+fi
+
 case "${1:-build}" in
 build)
     command -v git >/dev/null || die "git is missing (sudo apt install git)"

@@ -56,10 +56,5 @@ The first command pauses the governor, selects mode 4, requests levels from the 
 
 ## Recovery and removal
 
-After a hang, reboot and run `bash lab/tester-gddr5-report.sh after-hang` to capture the previous kernel journal if retained. Report the last visible action. To return to your distribution's driver for this kernel:
-
-```bash
-bash lab/tester-build.sh remove
-```
-
-Reboot. For a machine that cannot reach the desktop, see [boot recovery](boot-recovery.md).
+After a hang, reboot and run `bash lab/tester-gddr5-report.sh after-hang` to capture the previous kernel journal if retained. Report the last visible action. Follow the [removal steps for your installer](TESTING-core.md#remove-the-tester-build).
+If you cannot reach the desktop, see [boot recovery](boot-recovery.md).
