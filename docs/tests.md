@@ -8,6 +8,21 @@
 
 Таблица ведётся с опыта 90 (17.11); более ранние — в заметках по датам (`docs/2026-10-*`, `docs/2026-11-*`).
 
+**GF114 F13 memory partition tests**
+
+The [register map](model/gf114-partitions.md) and [run index](model/gf114-runs.tsv)
+track the pre-probe tests from LIVEA through HDMI297. ROUND verified 4 → 3 → 4 → 3.
+FOUR omitted writes 4, 10, 15 and 17 together on the final 4 → 3 transition.
+Both cold starts used 14 writes including pause and resume. Step 10 was
+conditional on the word read back after command 3. Nouveau Lab at `c293b02`
+then saw B/C/D and 768 MiB. HDMI297 restored 2560 × 1440 at 59.951 Hz.
+
+The [desktop and browser results](gf114-recovery.md) distinguish the
+14-write handoff from the 18-write automatic setup. The latter completed
+134 clock transitions in 40 browser cycles with no measured display
+underflows. We counted 80 GR errors separately and compared them with
+earlier runs on four partitions.
+
 | опыт | дата | сборка (srcversion) | скрипт | что проверяли | итог |
 |---|---|---|---|---|---|
 | 90 | 17.11 | 1117f (2B1116CF) | core90.sh | нужны ли кросс-бар (lab_xbar) и 0x00e9e0 | см. docs/2026-11-17 |

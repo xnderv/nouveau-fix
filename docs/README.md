@@ -17,6 +17,12 @@ Look for **42/42** GF108 and **5/5** GF116 DDR3 cases. For GDDR5, **229/229**
 is agreement with our model. Against the 135 newer NVIDIA scripts, 127 match
 exactly. [What differs and why it matters](fermi-results.md#offline-checks)
 
+## Inspect a GF114 partition change
+
+[One board with VRAM errors](gf114-recovery.md) ran the desktop on three of four
+partitions. Check the recorded transitions, including the two failed attempts, with
+`python3 -I tools/check-gf114-partitions.py`. This reads only the bundled data.
+
 ## Check patch compatibility
 
 [GitHub Actions](../.github/workflows/patches.yml) checks the series on pushes to main,

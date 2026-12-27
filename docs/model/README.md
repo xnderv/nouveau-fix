@@ -21,6 +21,7 @@
 Выводы из декомпиляции не используются ([правило](../provenance.md)).
 
 **Где подробности:**
+- [GF114 F13 register map and experiments](gf114-partitions.md) covers disabling and restoring partition A before driver probe.
 - [карта понимания](../2026-10-25/core-reclock-map.md) — разбор и опыты;
 - [nvidia-logic.md](../2026-10-24/nvidia-logic.md) — правила по записям;
 - [nvidia-vs-lab-map.md](../2026-10-24/nvidia-vs-lab-map.md) — регистры по шагам;

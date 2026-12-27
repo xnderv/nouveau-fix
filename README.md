@@ -30,6 +30,13 @@ If you use NVIDIA 390, check which driver is loaded before testing Nouveau.
 
 </details>
 
+### Recovering a GTX 560 Ti with VRAM errors
+
+On one GF114 we isolated a failing memory partition before Nouveau took over.
+[How we went from 1 GiB to 768 MiB without flashing the card](docs/gf114-recovery.md)
+covers the reversible experiment, its limits and an offline check of the logs.
+The normal installer leaves the partition configuration alone.
+
 ## Try it
 
 **A transition can freeze the machine.** Use one monitor, save your work and keep

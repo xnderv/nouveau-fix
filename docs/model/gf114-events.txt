@@ -1,0 +1,611 @@
+[LIVEA]
+F13LIVEA before part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000331 head=00000150 uf=00000000
+F13LIVEA baseline gate=00000000
+F13LIVEA paused line=1 verified_us=48789
+F13LIVEA masks part=00000001 mc=00000001 count=00000004 ltc=01081006 fb=00000004 gr=ffffffff cfg=ffffffff req=00000300 head=00000150 uf=00000000
+F13LIVEA enumerate F13 once
+F13LIVEA end rc=-5 phase=5 writes=8 touched=1 ring=1 frame=0 resume=0 bind=0
+[PIBUS]
+F13PIBUS before part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000031 head=00000150 uf=00000000
+F13PIBUS baseline gate=00000000
+F13PIBUS paused line=1 verified_us=48785
+F13PIBUS stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13PIBUS pmc before=e011313d low=e011311d restored=e011313d
+F13PIBUS masks part=00000001 mc=00000001
+F13PIBUS cmd=3 last=00000000 us=9
+F13PIBUS cmd=1 last=00000000 us=0
+F13PIBUS stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13PIBUS before distribution ltc=00000004 fb=00000004 gr=00000004
+F13PIBUS copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13PIBUS A disabled, B=256 C=256 D=256 total=768 MiB
+F13PIBUS frame value=00948f00 words=307200 cumulative_errors=0
+F13PIBUS frame value=00000000 words=307200 cumulative_errors=0
+F13PIBUS restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13PIBUS end rc=0 phase=13 writes=18 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[KEEP31]
+F13PIBUS before part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000031 head=00000150 uf=00000000
+F13PIBUS baseline gate=00000000
+F13PIBUS restored part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000031 head=00000150 uf=00000000
+F13PIBUS end rc=-110 phase=2 writes=2 pulse=0 touched=0 ring=0 frame=0 resume=1 bind=1
+[ROUND]
+F13ROUND before part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000031 head=00000150 uf=00000000
+F13ROUND baseline gate=00000000
+F13ROUND paused line=1 verified_us=48742
+F13ROUND leg=1 from=4 to=3
+F13ROUND stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13ROUND pmc before=e011313d low=e011311d restored=e011313d
+F13ROUND masks part=00000001 mc=00000001
+F13ROUND cmd=3 last=00000000 us=9
+F13ROUND cmd=1 last=00000000 us=0
+F13ROUND stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13ROUND before distribution ltc=00000004 fb=00000004 gr=00000004
+F13ROUND copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13ROUND stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13ROUND verified leg=1 count=3 size=768 writes=17
+F13ROUND leg=2 from=3 to=4
+F13ROUND stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13ROUND pmc before=e011313d low=e011311d restored=e011313d
+F13ROUND masks part=00000000 mc=00000000
+F13ROUND cmd=3 last=00000000 us=9
+F13ROUND cmd=1 last=00000000 us=0
+F13ROUND stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13ROUND before distribution ltc=00000004 fb=00000003 gr=00000003
+F13ROUND copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13ROUND stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13ROUND verified leg=2 count=4 size=1024 writes=33
+F13ROUND leg=3 from=4 to=3
+F13ROUND stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13ROUND pmc before=e011313d low=e011311d restored=e011313d
+F13ROUND masks part=00000001 mc=00000001
+F13ROUND cmd=3 last=00000000 us=9
+F13ROUND cmd=1 last=00000000 us=0
+F13ROUND stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13ROUND before distribution ltc=00000004 fb=00000004 gr=00000004
+F13ROUND copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13ROUND stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13ROUND verified leg=3 count=3 size=768 writes=49
+F13ROUND A disabled, B=256 C=256 D=256 total=768 MiB
+F13ROUND frame value=00948f00 words=307200 cumulative_errors=0
+F13ROUND frame value=00000000 words=307200 cumulative_errors=0
+F13ROUND stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13ROUND stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13ROUND restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13ROUND status leg=3 verified=3 gate_open=0
+F13ROUND end rc=0 phase=13 writes=50 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[SKIP15]
+F13SKIP before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SKIP baseline gate=00000000
+F13SKIP paused line=1 verified_us=48719
+F13SKIP leg=1 from=3 to=4
+F13SKIP stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SKIP pmc before=e011313d low=e011311d restored=e011313d
+F13SKIP masks part=00000000 mc=00000000
+F13SKIP cmd=3 last=00000000 us=9
+F13SKIP cmd=1 last=00000000 us=0
+F13SKIP stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SKIP before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SKIP copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SKIP stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SKIP verified leg=1 count=4 size=1024 writes=17
+F13SKIP leg=2 from=4 to=3
+F13SKIP stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SKIP pmc before=e011313d low=e011311d restored=e011313d
+F13SKIP masks part=00000001 mc=00000001
+F13SKIP cmd=3 last=00000000 us=9
+F13SKIP cmd=1 last=00000000 us=0
+F13SKIP stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SKIP before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SKIP copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SKIP stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SKIP verified leg=2 count=3 size=768 writes=32
+F13SKIP A disabled, B=256 C=256 D=256 total=768 MiB
+F13SKIP frame value=00948f00 words=307200 cumulative_errors=0
+F13SKIP frame value=00000000 words=307200 cumulative_errors=0
+F13SKIP stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SKIP stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SKIP restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SKIP status leg=2 verified=2 gate_open=0
+F13SKIP end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[GR16]
+F13GR before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13GR baseline gate=00000000
+F13GR paused line=1 verified_us=48722
+F13GR leg=1 from=3 to=4
+F13GR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13GR pmc before=e011313d low=e011311d restored=e011313d
+F13GR masks part=00000000 mc=00000000
+F13GR cmd=3 last=00000000 us=9
+F13GR cmd=1 last=00000000 us=0
+F13GR stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13GR before distribution ltc=00000004 fb=00000003 gr=00000003
+F13GR copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13GR stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13GR verified leg=1 count=4 size=1024 writes=17
+F13GR leg=2 from=4 to=3
+F13GR stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13GR pmc before=e011313d low=e011311d restored=e011313d
+F13GR masks part=00000001 mc=00000001
+F13GR cmd=3 last=00000000 us=9
+F13GR cmd=1 last=00000000 us=0
+F13GR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13GR before distribution ltc=00000004 fb=00000004 gr=00000004
+F13GR gr16 observed=00000004 wrote=1
+F13GR copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13GR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13GR verified leg=2 count=3 size=768 writes=32
+F13GR A disabled, B=256 C=256 D=256 total=768 MiB
+F13GR frame value=00948f00 words=307200 cumulative_errors=0
+F13GR frame value=00000000 words=307200 cumulative_errors=0
+F13GR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13GR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13GR restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13GR status leg=2 verified=2 gate_open=0
+F13GR end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[LTC13]
+F13LTC before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13LTC baseline gate=00000000
+F13LTC paused line=1 verified_us=48739
+F13LTC leg=1 from=3 to=4
+F13LTC stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13LTC pmc before=e011313d low=e011311d restored=e011313d
+F13LTC masks part=00000000 mc=00000000
+F13LTC cmd=3 last=00000000 us=9
+F13LTC cmd=1 last=00000000 us=0
+F13LTC stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13LTC before distribution ltc=00000004 fb=00000003 gr=00000003
+F13LTC copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13LTC stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13LTC verified leg=1 count=4 size=1024 writes=17
+F13LTC leg=2 from=4 to=3
+F13LTC stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13LTC pmc before=e011313d low=e011311d restored=e011313d
+F13LTC masks part=00000001 mc=00000001
+F13LTC cmd=3 last=00000000 us=9
+F13LTC cmd=1 last=00000000 us=0
+F13LTC stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13LTC before distribution ltc=00000004 fb=00000004 gr=00000004
+F13LTC ltc13 observed=00000004 wrote=1
+F13LTC copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13LTC stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13LTC verified leg=2 count=3 size=768 writes=32
+F13LTC A disabled, B=256 C=256 D=256 total=768 MiB
+F13LTC frame value=00948f00 words=307200 cumulative_errors=0
+F13LTC frame value=00000000 words=307200 cumulative_errors=0
+F13LTC stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13LTC stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13LTC restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13LTC status leg=2 verified=2 gate_open=0
+F13LTC end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[FB14]
+F13FB before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13FB baseline gate=00000000
+F13FB paused line=1 verified_us=48905
+F13FB leg=1 from=3 to=4
+F13FB stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FB pmc before=e011313d low=e011311d restored=e011313d
+F13FB masks part=00000000 mc=00000000
+F13FB cmd=3 last=00000000 us=9
+F13FB cmd=1 last=00000000 us=0
+F13FB stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13FB before distribution ltc=00000004 fb=00000003 gr=00000003
+F13FB copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13FB stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13FB verified leg=1 count=4 size=1024 writes=17
+F13FB leg=2 from=4 to=3
+F13FB stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13FB pmc before=e011313d low=e011311d restored=e011313d
+F13FB masks part=00000001 mc=00000001
+F13FB cmd=3 last=00000000 us=9
+F13FB cmd=1 last=00000000 us=0
+F13FB stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FB before distribution ltc=00000004 fb=00000004 gr=00000004
+F13FB fb14 observed=00000004 wrote=1
+F13FB copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13FB stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FB verified leg=2 count=3 size=768 writes=32
+F13FB A disabled, B=256 C=256 D=256 total=768 MiB
+F13FB frame value=00948f00 words=307200 cumulative_errors=0
+F13FB frame value=00000000 words=307200 cumulative_errors=0
+F13FB stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FB stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FB restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13FB status leg=2 verified=2 gate_open=0
+F13FB end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[RING8]
+F13CTL before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13CTL baseline gate=00000000
+F13CTL paused line=1 verified_us=48760
+F13CTL leg=1 from=3 to=4
+F13CTL stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13CTL pmc before=e011313d low=e011311d restored=e011313d
+F13CTL masks part=00000000 mc=00000000
+F13CTL cmd=3 last=00000000 us=9
+F13CTL cmd=1 last=00000000 us=0
+F13CTL stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13CTL before distribution ltc=00000004 fb=00000003 gr=00000003
+F13CTL copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13CTL stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13CTL verified leg=1 count=4 size=1024 writes=17
+F13CTL leg=2 from=4 to=3
+F13CTL stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13CTL pmc before=e011313d low=e011311d restored=e011313d
+F13CTL masks part=00000001 mc=00000001
+F13CTL cmd=3 last=00000000 us=9
+F13CTL cmd=1 last=00000000 us=0
+F13CTL stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13CTL ring8 observed=00000001 wrote=1
+F13CTL before distribution ltc=00000004 fb=00000004 gr=00000004
+F13CTL copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13CTL stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13CTL verified leg=2 count=3 size=768 writes=32
+F13CTL A disabled, B=256 C=256 D=256 total=768 MiB
+F13CTL frame value=00948f00 words=307200 cumulative_errors=0
+F13CTL frame value=00000000 words=307200 cumulative_errors=0
+F13CTL stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13CTL stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13CTL restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13CTL status leg=2 verified=2 gate_open=0
+F13CTL end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[RING10]
+F13DATA before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13DATA baseline gate=00000000
+F13DATA paused line=1 verified_us=48704
+F13DATA leg=1 from=3 to=4
+F13DATA stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DATA pmc before=e011313d low=e011311d restored=e011313d
+F13DATA masks part=00000000 mc=00000000
+F13DATA cmd=3 last=00000000 us=9
+F13DATA cmd=1 last=00000000 us=0
+F13DATA stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13DATA before distribution ltc=00000004 fb=00000003 gr=00000003
+F13DATA copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13DATA stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13DATA verified leg=1 count=4 size=1024 writes=17
+F13DATA leg=2 from=4 to=3
+F13DATA stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13DATA pmc before=e011313d low=e011311d restored=e011313d
+F13DATA masks part=00000001 mc=00000001
+F13DATA cmd=3 last=00000000 us=9
+F13DATA cmd=1 last=00000000 us=0
+F13DATA stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DATA ring10 observed=503b4b49 wrote=0
+F13DATA before distribution ltc=00000004 fb=00000004 gr=00000004
+F13DATA copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13DATA stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DATA verified leg=2 count=3 size=768 writes=31
+F13DATA A disabled, B=256 C=256 D=256 total=768 MiB
+F13DATA frame value=00948f00 words=307200 cumulative_errors=0
+F13DATA frame value=00000000 words=307200 cumulative_errors=0
+F13DATA stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DATA stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DATA restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13DATA status leg=2 verified=2 gate_open=0
+F13DATA end rc=0 phase=13 writes=32 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[CHAIN7]
+F13SEQ step=7 begin
+F13SEQ before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ baseline gate=00000000
+F13SEQ paused line=1 verified_us=48711
+F13SEQ leg=1 from=3 to=4
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000000 mc=00000000
+F13SEQ cmd=3 last=00000000 us=15
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SEQ copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=1 count=4 size=1024 writes=17
+F13SEQ leg=2 from=4 to=3
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000001 mc=00000001
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SEQ copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SEQ probe step=7 observed=00000000 wrote=1 omitted=0 gate_end=00000800
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=2 count=3 size=768 writes=32
+F13SEQ A disabled, B=256 C=256 D=256 total=768 MiB
+F13SEQ frame value=00948f00 words=307200 cumulative_errors=0
+F13SEQ frame value=00000000 words=307200 cumulative_errors=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ status leg=2 verified=2 gate_open=0
+F13SEQ end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[CHAIN12]
+F13SEQ step=12 begin
+F13SEQ before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ baseline gate=00000000
+F13SEQ paused line=1 verified_us=48734
+F13SEQ leg=1 from=3 to=4
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000000 mc=00000000
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SEQ copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=1 count=4 size=1024 writes=17
+F13SEQ leg=2 from=4 to=3
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000001 mc=00000001
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SEQ copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SEQ probe step=12 observed=00000001 wrote=1 omitted=0 gate_end=00000800
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=2 count=3 size=768 writes=32
+F13SEQ A disabled, B=256 C=256 D=256 total=768 MiB
+F13SEQ frame value=00948f00 words=307200 cumulative_errors=0
+F13SEQ frame value=00000000 words=307200 cumulative_errors=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ status leg=2 verified=2 gate_open=0
+F13SEQ end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[CHAIN9]
+F13SEQ step=9 begin
+F13SEQ before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ baseline gate=00000000
+F13SEQ paused line=1 verified_us=48765
+F13SEQ leg=1 from=3 to=4
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000000 mc=00000000
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SEQ copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=1 count=4 size=1024 writes=17
+F13SEQ leg=2 from=4 to=3
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000001 mc=00000001
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SEQ copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SEQ probe step=9 observed=00000003 wrote=1 omitted=0 gate_end=00000800
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=2 count=3 size=768 writes=32
+F13SEQ A disabled, B=256 C=256 D=256 total=768 MiB
+F13SEQ frame value=00948f00 words=307200 cumulative_errors=0
+F13SEQ frame value=00000000 words=307200 cumulative_errors=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ status leg=2 verified=2 gate_open=0
+F13SEQ end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[CHAIN5]
+F13SEQ step=5 begin
+F13SEQ before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ baseline gate=00000000
+F13SEQ paused line=1 verified_us=48762
+F13SEQ leg=1 from=3 to=4
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000000 mc=00000000
+F13SEQ cmd=3 last=00000000 us=16
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SEQ copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=1 count=4 size=1024 writes=17
+F13SEQ leg=2 from=4 to=3
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000001 mc=00000001
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SEQ copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SEQ probe step=5 observed=00000000 wrote=1 omitted=0 gate_end=00000800
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=2 count=3 size=768 writes=32
+F13SEQ A disabled, B=256 C=256 D=256 total=768 MiB
+F13SEQ frame value=00948f00 words=307200 cumulative_errors=0
+F13SEQ frame value=00000000 words=307200 cumulative_errors=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ status leg=2 verified=2 gate_open=0
+F13SEQ end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[CHAIN6]
+F13SEQ step=6 begin
+F13SEQ before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ baseline gate=00000000
+F13SEQ paused line=1 verified_us=48732
+F13SEQ leg=1 from=3 to=4
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000000 mc=00000000
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SEQ copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=1 count=4 size=1024 writes=17
+F13SEQ leg=2 from=4 to=3
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000001 mc=00000001
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SEQ copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SEQ probe step=6 observed=00000000 wrote=1 omitted=0 gate_end=00000800
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=2 count=3 size=768 writes=32
+F13SEQ A disabled, B=256 C=256 D=256 total=768 MiB
+F13SEQ frame value=00948f00 words=307200 cumulative_errors=0
+F13SEQ frame value=00000000 words=307200 cumulative_errors=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ status leg=2 verified=2 gate_open=0
+F13SEQ end rc=0 phase=13 writes=33 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[CHAIN4]
+F13SEQ step=4 begin
+F13SEQ before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ baseline gate=00000000
+F13SEQ paused line=1 verified_us=48742
+F13SEQ leg=1 from=3 to=4
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000000 mc=00000000
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SEQ copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=1 count=4 size=1024 writes=17
+F13SEQ leg=2 from=4 to=3
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000001 mc=00000001
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SEQ copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SEQ probe step=4 observed=00000000 wrote=0 omitted=1 gate_end=00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=2 count=3 size=768 writes=31
+F13SEQ A disabled, B=256 C=256 D=256 total=768 MiB
+F13SEQ frame value=00948f00 words=307200 cumulative_errors=0
+F13SEQ frame value=00000000 words=307200 cumulative_errors=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ status leg=2 verified=2 gate_open=0
+F13SEQ end rc=0 phase=13 writes=32 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[CHAIN17]
+F13SEQ step=17 begin
+F13SEQ before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ baseline gate=00000000
+F13SEQ paused line=1 verified_us=48738
+F13SEQ leg=1 from=3 to=4
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000000 mc=00000000
+F13SEQ cmd=3 last=00000000 us=25
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000003 gr=00000003
+F13SEQ copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=1 count=4 size=1024 writes=17
+F13SEQ leg=2 from=4 to=3
+F13SEQ stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13SEQ pmc before=e011313d low=e011311d restored=e011313d
+F13SEQ masks part=00000001 mc=00000001
+F13SEQ cmd=3 last=00000000 us=9
+F13SEQ cmd=1 last=00000000 us=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ before distribution ltc=00000004 fb=00000004 gr=00000004
+F13SEQ copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13SEQ probe step=17 observed=00000000 wrote=0 omitted=2 gate_end=00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ verified leg=2 count=3 size=768 writes=30
+F13SEQ A disabled, B=256 C=256 D=256 total=768 MiB
+F13SEQ frame value=00948f00 words=307200 cumulative_errors=0
+F13SEQ frame value=00000000 words=307200 cumulative_errors=0
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13SEQ restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13SEQ status leg=2 verified=2 gate_open=0
+F13SEQ end rc=0 phase=13 writes=31 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[FOUR]
+F13FOUR step=10 begin
+F13FOUR before part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13FOUR baseline gate=00000000
+F13FOUR paused line=1 verified_us=48756
+F13FOUR leg=1 from=3 to=4
+F13FOUR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FOUR pmc before=e011313d low=e011311d restored=e011313d
+F13FOUR masks part=00000000 mc=00000000
+F13FOUR cmd=3 last=00000000 us=9
+F13FOUR cmd=1 last=00000000 us=0
+F13FOUR stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13FOUR before distribution ltc=00000004 fb=00000003 gr=00000003
+F13FOUR copies part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000300 head=00000150 uf=00000000
+F13FOUR stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13FOUR verified leg=1 count=4 size=1024 writes=17
+F13FOUR leg=2 from=4 to=3
+F13FOUR stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13FOUR pmc before=e011313d low=e011311d restored=e011313d
+F13FOUR masks part=00000001 mc=00000001
+F13FOUR cmd=3 last=00000000 us=9
+F13FOUR cmd=1 last=00000000 us=0
+F13FOUR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FOUR before distribution ltc=00000004 fb=00000004 gr=00000004
+F13FOUR copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13FOUR probe step=10 observed=503b4b49 wrote=0 omitted=3 gate_end=00000000
+F13FOUR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FOUR verified leg=2 count=3 size=768 writes=29
+F13FOUR A disabled, B=256 C=256 D=256 total=768 MiB
+F13FOUR frame value=00948f00 words=307200 cumulative_errors=0
+F13FOUR frame value=00000000 words=307200 cumulative_errors=0
+F13FOUR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FOUR stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13FOUR restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13FOUR status leg=2 verified=2 gate_open=0
+F13FOUR end rc=0 phase=13 writes=30 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[COLD14]
+F13DIRECT before part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000031 head=00000150 uf=00000000
+F13DIRECT baseline gate=00000000
+F13DIRECT paused line=1 verified_us=48757
+F13DIRECT stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13DIRECT pmc before=e011313d low=e011311d restored=e011313d
+F13DIRECT masks part=00000001 mc=00000001
+F13DIRECT cmd=3 last=00000000 us=9
+F13DIRECT cmd=1 last=00000000 us=0
+F13DIRECT stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DIRECT before distribution ltc=00000004 fb=00000004 gr=00000004
+F13DIRECT copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13DIRECT probe observed=503b4b49 wrote=0 gate_end=00000000
+F13DIRECT stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DIRECT A disabled, B=256 C=256 D=256 total=768 MiB
+F13DIRECT frame value=00948f00 words=307200 cumulative_errors=0
+F13DIRECT frame value=00000000 words=307200 cumulative_errors=0
+F13DIRECT stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DIRECT restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13DIRECT end rc=0 phase=13 writes=14 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
+[HDMI297]
+F13DIRECT before part=00000000 mc=00000000 count=00000004 ltc=00000004 fb=00000004 gr=00000004 cfg=21360038 req=00000031 head=00000150 uf=00000000
+F13DIRECT baseline gate=00000000
+F13DIRECT paused line=1 verified_us=48742
+F13DIRECT stations hub=00000001 fbp=00000004 gpc=00000002 intr=00000000/00000000
+F13DIRECT pmc before=e011313d low=e011311d restored=e011313d
+F13DIRECT masks part=00000001 mc=00000001
+F13DIRECT cmd=3 last=00000000 us=9
+F13DIRECT cmd=1 last=00000000 us=1
+F13DIRECT stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DIRECT before distribution ltc=00000004 fb=00000004 gr=00000004
+F13DIRECT copies part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000300 head=00000150 uf=00000000
+F13DIRECT probe observed=503b4b49 wrote=0 gate_end=00000000
+F13DIRECT stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DIRECT A disabled, B=256 C=256 D=256 total=768 MiB
+F13DIRECT frame value=00948f00 words=307200 cumulative_errors=0
+F13DIRECT frame value=00000000 words=307200 cumulative_errors=0
+F13DIRECT stations hub=00000001 fbp=00000003 gpc=00000002 intr=00000000/00000000
+F13DIRECT restored part=00000001 mc=00000001 count=00000003 ltc=00000003 fb=00000003 gr=00000003 cfg=2136002a req=00000331 head=00000150 uf=00000000
+F13DIRECT end rc=0 phase=13 writes=14 pulse=1 touched=1 ring=1 frame=1 resume=1 bind=1
