@@ -19,6 +19,9 @@ exactly. [What differs and why it matters](fermi-results.md#offline-checks)
 
 ## Inspect a GF114 partition change
 
+For a computer with visible artifacts or a black screen, start with the
+[VRAM Recovery guide and offline screen check](../vram-recovery/).
+
 [One board with VRAM errors](gf114-recovery.md) ran the desktop on three of four
 partitions. Check the recorded transitions, including the two failed attempts, with
 `python3 -I tools/check-gf114-partitions.py`. This reads only the bundled data.

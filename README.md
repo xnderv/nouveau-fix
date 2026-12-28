@@ -4,7 +4,17 @@ Nouveau can leave a Fermi GeForce, Quadro or NVS at its boot clocks. These exper
 raise GPU and memory clocks under load and lower them at idle. The driver builds DDR3
 and GDDR5 switching sequences from the card’s VBIOS and live registers.
 
-**[Test your card](docs/TESTING-core.md)** · **[Review the code](docs/README.md)** · **[Hardware results](docs/fermi-results.md)** · **[Upstream submissions](docs/upstream/README.md)**
+**[Test reclocking](docs/TESTING-core.md)** · **[Troubleshoot artifacts](vram-recovery/)** · **[Review the code](docs/README.md)** · **[Hardware results](docs/fermi-results.md)** · **[Upstream submissions](docs/upstream/README.md)**
+
+## [VRAM Recovery](vram-recovery/)
+
+**Colored blocks in GRUB or a black screen when Linux starts?**
+[Start with three checks](vram-recovery/) before installing any driver.
+Compare the screen, try a one-time text boot and identify the card.
+
+We brought a **GTX 560 Ti back to a working desktop with 768 MiB out of 1 GiB**
+without flashing the card. [How we isolated one faulty partition](vram-recovery/#how-we-recovered-one-card)
+explains the experiment. The public checks leave all partitions as they are.
 
 ## Tested cards
 
@@ -29,13 +39,6 @@ These are candidates for testing. Model names alone cannot confirm support.
 If you use NVIDIA 390, check which driver is loaded before testing Nouveau.
 
 </details>
-
-### Recovering a GTX 560 Ti with VRAM errors
-
-On one GF114 we isolated a failing memory partition before Nouveau took over.
-[How we went from 1 GiB to 768 MiB without flashing the card](docs/gf114-recovery.md)
-covers the reversible experiment, its limits and an offline check of the logs.
-The normal installer leaves the partition configuration alone.
 
 ## Try it
 

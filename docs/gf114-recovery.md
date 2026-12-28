@@ -1,5 +1,8 @@
 # Recovering a GTX 560 Ti with a failing memory partition
 
+**Troubleshooting your own card?** [Start with VRAM Recovery](../vram-recovery/).
+The report below describes the experiments on our board.
+
 **On one Gigabyte GF114, Linux could use 768 MiB and drive the desktop again
 after we disabled partition A before Nouveau bound to the card.** We also
 observed the count change **4 → 3 → 4 → 3** in a single display pause. We kept

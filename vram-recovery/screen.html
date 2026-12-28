@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Screen check · VRAM Recovery</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--paper:#f5f6f1;--ink:#152d30;--muted:#465e61;--line:#c8d3ce;--accent:#006856}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.53 system-ui,sans-serif}
+main,header,footer{max-width:1060px;margin:auto;padding:0 32px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{height:80px;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:12px;align-items:center;font-size:18px;font-weight:720;letter-spacing:-.03em}
+.mark{display:grid;grid-template-columns:repeat(4,6px);gap:3px;height:22px;transform:skewX(-11deg)}
+.mark i{background:var(--accent)}
+.mark i:first-child{background:repeating-linear-gradient(45deg,#a44f22 0 2px,transparent 2px 4px);border:1px solid #a44f22}
+.label,code{font:600 12px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+.label{color:var(--accent)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(34px,4.6vw,52px);line-height:1.04;letter-spacing:-.055em;font-weight:720;margin:12px 0 18px}
+h2{font-size:clamp(25px,3vw,34px);line-height:1.16;letter-spacing:-.04em;margin:8px 0 14px}
+p,footer{color:var(--muted)}
+.hero,.result{display:grid;grid-template-columns:1fr 1fr;gap:6%;padding:48px 0;align-items:center}
+.result{border-top:1px solid var(--line);align-items:start}
+button,select{font:inherit;color:inherit;background:white;border-radius:8px;border:1px solid #98aca6;cursor:pointer}
+button{font-weight:640;padding:12px 17px}
+button:hover{border-color:var(--ink)}
+:focus-visible{outline:3px solid #d47932;outline-offset:4px}
+#start{background:var(--accent);color:white;border-color:var(--accent);display:flex;align-items:center;justify-content:space-between;gap:22px;margin-top:24px}
+#start:hover{background:#005044}
+#controls{margin-top:14px;font-size:14px;max-width:410px}
+.pattern{padding:18px;border-radius:16px;background:#10292d;color:#edf6f1;box-shadow:0 8px 16px #163a3712}
+#preview{width:100%;aspect-ratio:16/9;border-radius:5px;margin-bottom:15px}
+#name{font-weight:600}
+#value{color:#c3d5d4}
+#swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:11px;margin:17px 3px 4px}
+#swatches button{height:30px;border-radius:4px;border:1px solid #ffffff44;padding:0}
+#swatches button[aria-pressed=true]{box-shadow:0 0 0 2px #10292d,0 0 0 4px #91e2c5}
+#swatches button:hover{border-color:white}
+label{display:block;font-weight:600;margin-bottom:6px;font-size:15px}
+select{max-width:100%;width:100%;padding:11px 9px;margin-bottom:18px}
+aside{padding:24px;border:1px solid var(--line);border-radius:14px;background:#fff}
+aside p{margin:10px 0 0}
+#next{font-weight:700;font-size:20px;letter-spacing:-.03em;line-height:1.24;color:var(--ink)}
+details{padding:18px 0;border-top:1px solid var(--line)}
+summary{font-weight:650;cursor:pointer;color:var(--accent)}
+details p{max-width:76ch;margin-block:12px}
+details code{display:block;width:fit-content;padding:10px 12px;background:#dfe9e5;font-size:14px;letter-spacing:normal;text-transform:none;overflow-wrap:anywhere;user-select:all}
+#copy{margin-top:19px;padding:8px 12px;font-size:14px}
+textarea{width:100%;height:150px;padding:8px;margin-top:12px;font:14px/1.5 monospace}
+footer{border-top:1px solid var(--line);font-size:14px;padding-block:22px 40px}
+#field{position:fixed;inset:0;cursor:none;touch-action:manipulation;z-index:5}
+body.testing{overflow:hidden}
+@media(max-width:740px){main,header,footer{padding-inline:19px}header{height:66px}.hero,.result{display:flex;flex-direction:column;align-items:stretch;gap:25px;padding:29px 0}#start{margin-top:18px;width:100%}.label{font-size:11px}footer{display:block}.brand{font-size:16px}.pattern{padding:14px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>VRAM Recovery</div><span class="label">Offline check</span></header>
+<main>
+<noscript>Enable JavaScript locally to change colors. Nothing is sent to a server.</noscript>
+<section class="hero">
+<div>
+<div class="label">01 &nbsp; / &nbsp; Compare two sources</div>
+<h1>Do the marks follow the card?</h1>
+<p>Save your work. On a stable desktop, look for rows of short lines, blocks or wrong colors. Repeat on a second computer using the same display, input and cable if possible.</p>
+<button type="button" id="start" aria-describedby="controls">Show full screen <span aria-hidden="true">↗</span></button>
+<p id="controls">Click or press → to advance. Use ← to go back and Esc to exit. Six still colors, no timer. Select any swatch to start there.</p>
+</div>
+<div class="pattern">
+<div id="preview"></div>
+<div class="row" aria-live="polite"><span id="name"></span><code id="value"></code></div>
+<div id="swatches" role="group" aria-label="Choose a test color"></div>
+</div>
+</section>
+<section class="result">
+<div>
+<div class="label">02 &nbsp; / &nbsp; Interpret the result</div>
+<h2>What did you see?</h2>
+<label for="when">First sign on the affected computer</label>
+<select id="when">
+<option value="unknown">Unsure or unable to test</option>
+<option value="early">Marks in the firmware screen or GRUB</option>
+<option value="hang">Black screen or freeze as Linux starts</option>
+<option value="desktop">Marks only on the desktop or colors</option>
+<option value="blink">Brief flicker when load changes</option>
+<option value="clean">No marks or flicker observed</option>
+</select>
+<label for="other">Same display with another computer</label>
+<select id="other">
+<option value="unknown">No comparable result yet</option>
+<option value="clean">Clear on the other computer</option>
+<option value="bad">Same marks on both computers</option>
+</select>
+</div>
+<aside aria-live="polite">
+<div class="label">Your next step</div>
+<p id="next"></p>
+<p id="detail"></p>
+<button type="button" id="copy">Copy observations</button>
+<textarea hidden readonly aria-label="Observations to copy" id="report"></textarea>
+</aside>
+</section>
+<details>
+<summary>Linux help · Get a text console and identify your card</summary>
+<p>For a readable GRUB menu, systemd and Nouveau built as a module. Skip this if you have a working shell. It cannot block a built-in driver or the proprietary NVIDIA driver.</p>
+<p>Save your work. In GRUB highlight your usual Linux entry and press <b>e</b>. At the end of the line starting with <b>linux</b> or <b>linuxefi</b>, add a space followed by the text below.</p>
+<code>module_blacklist=nouveau systemd.unit=multi-user.target</code>
+<p>Press <b>Ctrl+X</b>. This requests a text login for one boot. If the screen stays dark, use your existing rescue option. Stop if the PC is unstable.</p>
+<p>From a Linux shell, use this command if available. Record the NVIDIA display device, subsystem and driver. Skip HDMI audio.</p>
+<code>lspci -nnk -d 10de:</code>
+</details>
+</main>
+<footer>These colors check the visible output. They cannot verify memory contents or identify a bad partition. Nothing is uploaded.</footer>
+<div id="field" hidden></div>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const colors = [
+  ['Gray','#CCCCCC'], ['Near black','#010101'], ['Red','#DE382B'],
+  ['Green','#39B54A'], ['Blue','#006FB8'], ['Gray again','#CCCCCC']
+];
+const field = byId('field'), start = byId('start'), swatches = byId('swatches');
+let index = 0;
+function select(i) {
+  index = i;
+  const [name, hex] = colors[i];
+  byId('preview').style.backgroundColor = field.style.backgroundColor = hex;
+  byId('name').textContent = (i+1) + ' / ' + colors.length + '   ·   ' + name;
+  byId('value').textContent = hex;
+  Array.from(swatches.children).forEach((el,j) => el.setAttribute('aria-pressed',String(j===i)));
+}
+colors.forEach(([name,hex],i) => {
+  const button = document.createElement('button');
+  button.title = name;
+  button.setAttribute('aria-label',name);
+  button.style.backgroundColor = hex;
+  button.onclick = () => select(i);
+  swatches.append(button);
+});
+select(0);
+function stop() {
+  if (field.hidden) return;
+  field.hidden = true;
+  document.body.classList.remove('testing');
+  if (document.fullscreenElement === field) document.exitFullscreen().catch(()=>{});
+  select(0);
+  start.focus({preventScroll:true});
+}
+function move(step) {
+  if (index+step >= colors.length) stop();
+  else select(Math.max(0,index+step));
+}
+start.onclick = async () => {
+  field.hidden = false;
+  document.body.classList.add('testing');
+  try { await field.requestFullscreen(); } catch { /* The overlay still fills the tab. */ }
+};
+field.onclick = () => move(1);
+document.addEventListener('keydown', e => {
+  if (field.hidden || e.repeat) return;
+  if (e.key==='Escape') stop();
+  else if (['ArrowLeft','ArrowRight',' '].includes(e.key)) {
+    e.preventDefault();
+    move(e.key==='ArrowLeft' ? -1 : 1);
+  }
+});
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) stop();
+});
+const advice = {
+  unknown:['Record the first visible symptom','If the PC freezes, skip the color test. Use a known working boot or see Linux help below.'],
+  early:['Check the card and the display path','GRUB appears before the Linux driver loads. Save a photo and compare a second source. Do not select a partition from a picture.'],
+  hang:['Try one text boot','See Linux help below if the PC uses GRUB, systemd and modular Nouveau. Skip memory tests on an unstable machine.'],
+  desktop:['Compare the same mode','Note the resolution, refresh rate and affected colors. A desktop-only symptom can also come from the driver or display link.'],
+  blink:['Record when it flickers','Note whether a window opens or the system goes idle. A brief flash alone does not identify a faulty memory partition.'],
+  clean:['Record a clean observation','A clean screen only covers what was displayed. It cannot certify the rest of video memory.'],
+  shared:['Check the shared equipment first','Try a known good cable or a different monitor, changing one thing at a time. Leave the card configuration alone.'],
+  source:['Investigate the affected computer','The marks were present before Linux and absent on the other source. Record the board IDs using Linux help below. The failed component is still unknown.']
+};
+const when = byId('when'), other = byId('other'), copy = byId('copy'), report = byId('report');
+function update() {
+  let key = when.value;
+  if (other.value==='bad') key='shared';
+  else if (other.value==='clean' && key==='early') key='source';
+  const [title,detail] = advice[key];
+  byId('next').textContent=title;
+  byId('detail').textContent=detail;
+  report.hidden=true;
+  copy.textContent='Copy observations';
+  report.value = 'First sign: ' + when.selectedOptions[0].textContent +
+    '\nSecond source: ' + other.selectedOptions[0].textContent;
+}
+when.onchange = other.onchange = update;
+copy.onclick = async () => {
+  const value = report.value;
+  try {
+    await navigator.clipboard.writeText(value);
+    if (report.value===value) copy.textContent='Copied';
+  } catch {
+    report.hidden=false;
+    report.select();
+  }
+};
+update();
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 # GF114 F13 memory partitions before Nouveau probe
 
-[Board report](../gf114-recovery.md) · [Pattern results](gf114-patterns.tsv) ·
+[VRAM Recovery guide](../../vram-recovery/) · [Board report](../gf114-recovery.md) ·
+[Pattern results](gf114-patterns.tsv) ·
 [Run index](gf114-runs.tsv) · [Event log](gf114-events.txt) ·
 [Offline check](../../tools/check-gf114-partitions.py)
 

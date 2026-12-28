@@ -8,6 +8,9 @@ how to [recover](boot-recovery.md) before installing. The installer does not add
 
 ## Before you start
 
+If the card already shows artifacts or loses video during boot, start with
+[VRAM Recovery](../vram-recovery/) before trying clock changes.
+
 You need Git, make, GCC, patch, pciutils, module tools, a kernel journal and headers for the kernel you are running.
 On Debian or Ubuntu the headers package is `linux-headers-$(uname -r)`. The tester patches have been checked on
 Linux 6.12, 7.0, 7.2 and 7.3. Check any custom Nouveau options left by an older build. They override the defaults.
