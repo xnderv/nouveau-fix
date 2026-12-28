@@ -19,8 +19,8 @@ exactly. [What differs and why it matters](fermi-results.md#offline-checks)
 
 ## Inspect a GF114 partition change
 
-For a computer with visible artifacts or a black screen, start with the
-[VRAM Recovery guide and offline screen check](../vram-recovery/).
+If the GPU driver cannot start, see [VRAM Recovery](../vram-recovery/)
+for a firmware console boot and our live partition change before driver probe.
 
 [One board with VRAM errors](gf114-recovery.md) ran the desktop on three of four
 partitions. Check the recorded transitions, including the two failed attempts, with

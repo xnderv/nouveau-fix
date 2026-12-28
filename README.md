@@ -4,17 +4,17 @@ Nouveau can leave a Fermi GeForce, Quadro or NVS at its boot clocks. These exper
 raise GPU and memory clocks under load and lower them at idle. The driver builds DDR3
 and GDDR5 switching sequences from the card’s VBIOS and live registers.
 
-**[Test reclocking](docs/TESTING-core.md)** · **[Troubleshoot artifacts](vram-recovery/)** · **[Review the code](docs/README.md)** · **[Hardware results](docs/fermi-results.md)** · **[Upstream submissions](docs/upstream/README.md)**
+**[Test reclocking](docs/TESTING-core.md)** · **[VRAM Recovery](vram-recovery/README.md)** · **[Review the code](docs/README.md)** · **[Hardware results](docs/fermi-results.md)** · **[Upstream submissions](docs/upstream/README.md)**
 
-## [VRAM Recovery](vram-recovery/)
+## [VRAM Recovery](vram-recovery/README.md)
 
-**Colored blocks in GRUB or a black screen when Linux starts?**
-[Start with three checks](vram-recovery/) before installing any driver.
-Compare the screen, try a one-time text boot and identify the card.
+**GRUB works but Nouveau or NVIDIA cannot start?** [Boot on the firmware display](vram-recovery/README.md#1-boot-on-the-firmware-display)
+and see how we [isolated a faulty memory partition while Linux was running](vram-recovery/README.md#2-find-which-partition-to-exclude).
 
-We brought a **GTX 560 Ti back to a working desktop with 768 MiB out of 1 GiB**
-without flashing the card. [How we isolated one faulty partition](vram-recovery/#how-we-recovered-one-card)
-explains the experiment. The public checks leave all partitions as they are.
+Our GTX 560 Ti regained a **768 MiB console with Nouveau still off**, then a
+hardware-accelerated desktop. We used board-specific lab modules before
+driver startup and left the VBIOS in flash unchanged. The guide documents
+the method. The modules are not included.
 
 ## Tested cards
 

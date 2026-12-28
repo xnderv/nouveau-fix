@@ -150,6 +150,69 @@ while retaining both reads. A changed valid word would require a 15th write.
 We tested that branch only in a model. Fourteen is the shortest sequence
 demonstrated here. It excludes guards, reads, waits and framebuffer traffic.
 
+## Two boot entries
+
+Our Linux system used GRUB, systemd and loadable GPU drivers. The
+[rescue instructions](../vram-recovery/#1-boot-on-the-firmware-display)
+and the accelerated boot serve different purposes.
+
+| Entry | Who owns the display | What happens to memory |
+|---|---|---|
+| Rescue | Firmware console through simpledrm. Nouveau stays blocked. | Skip the helper. Assume the faulty path is active until measured. |
+| Accelerated | Start with simpledrm. Allow Nouveau only after a successful change. | Start from the verified four-partition layout. Exclude the previously identified partition again before probe. |
+
+These are roles for boot entries you maintain. Installing Lab or DKMS
+does not create them. The diagnostic trials also used a text boot with
+Nouveau blocked. We could load separately named lab modules in that boot.
+
+**Why a different boot for the desktop?** The kernel enforces
+[`module_blacklist`](https://docs.kernel.org/admin-guide/kernel-parameters.html)
+even on an explicit load. In COLD14 we instead deferred automatic loading
+using [`modprobe.blacklist=nouveau`](https://man7.org/linux/man-pages/man8/modprobe.8.html),
+`rd.driver.blacklist=nouveau` and `nouveau.modeset=0` on a text boot.
+These settings depend on the initramfs and do not guarantee that the
+card is free. Our local service stopped conflicting services, checked
+that the card was unbound and verified the firmware framebuffer before
+running the helper.
+
+The following checkpoints describe the successful run. The guard, test
+modules and boot service were tied to this board and host. The public
+repository includes observations and the register map for those modules.
+
+1. **Identify the candidate on separate cold starts.** The early diagnostic
+   modules reran initialization from temporary F13 variants with A or B
+   excluded. The screen could stay black. We read results over SSH.
+   We tested C and D only as files. Do not infer the failed letter from
+   a pattern of visible dots or the number of usable MiB.
+2. **Apply the known exclusion without a second POST.** On a fresh
+   four-partition start the helper followed the [live sequence](model/gf114-partitions.md#original-18-control-writes).
+   It blocked access to the framebuffer, paused scanout, pulsed PIBUS,
+   applied both masks, re-enumerated the memory partitions and updated
+   the three other counts. See [the readback table](#what-made-the-display-come-back).
+   If a command stalls, counts disagree or a data test fails, do not
+   resume graphics or retry the writes. Use the independent rescue path
+   after a controlled shutdown.
+3. **Prove the console works first.** [COLD14](model/gf114-events.txt#L572-L591)
+   reported `B=256 C=256 D=256 total=768 MiB`, zero errors for each
+   307,200-word frame and `resume=1 bind=1`. The service restored
+   simpledrm and verified that Nouveau was still absent. This is a
+   useful stopping point for text-only recovery. We also [restored the
+   768 MiB console with Nouveau blocked](model/gf114-events.txt#L8-L24)
+   in an earlier run using 18 control writes.
+4. **Only then hand off to Nouveau.** Our service loaded the Lab module
+   explicitly with `modeset=1` and the matching F13-A tables in RAM.
+   After loading, the following read-only check shows the Lab mask and
+   the driver's VRAM size on this build.
+
+   ```bash
+   sudo journalctl -k -b --no-pager | grep -E 'partitions by the hardware registers|drm: VRAM:'
+   ```
+
+   We required mask `e` and `VRAM: 768 MiB` on this board, then checked
+   GPU-rendered data and the desktop. An empty log or a working text
+   console cannot establish hardware acceleration. A reset can undo
+   the exclusion. Always verify the initial layout again before applying it.
+
 ## What the driver did afterwards
 
 The standard [Lab series at c293b02](https://github.com/xnderv/nouveau-fix/commit/c293b02e088db85868868f38bcc2ef2744600b26)
