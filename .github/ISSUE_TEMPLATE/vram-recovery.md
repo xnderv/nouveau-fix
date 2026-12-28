@@ -15,6 +15,9 @@ title: "[VRAM] "
 - Does the console switch and is independent access available?
 
 **Only if you already have board-specific test results**
+- For the GF114 lab, give the commit and the action on each cold boot.
+- Copy the `F13DIRECT result`, `F13DIRECT end` and final status or first `STOP` if available.
+- Did the four-partition baseline reproduce errors?
 - Which partition was excluded on each run and how did you verify the active count?
 - Which memory patterns and regions were compared? How many mismatches were there?
 - Did the firmware console return with the GPU driver still off?

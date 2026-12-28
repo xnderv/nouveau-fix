@@ -16,8 +16,11 @@ during a single pause. We checked the configuration at four partitions.
 We tested data and resumed display only on the final three. A live driver
 can have outstanding work and buffers tied to the old layout. Replaying
 these writes on a running desktop can corrupt data or hang the host.
-This record omits the board-specific guard code and is unsuitable for
-direct register programming.
+See the [guard](../../vram-recovery/lab/f13quiet.c),
+[switch](../../vram-recovery/lab/f13cold14.c) and
+[boot and test guide](../../vram-recovery/lab/). The public experiment
+implements a single cold 4 → 3 change. The reversal and omission trials
+below are historical results. Never replay a register list by hand.
 
 ## Why A?
 

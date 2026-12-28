@@ -21,6 +21,8 @@ exactly. [What differs and why it matters](fermi-results.md#offline-checks)
 
 If the GPU driver cannot start, see [VRAM Recovery](../vram-recovery/)
 for a firmware console boot and our live partition change before driver probe.
+The [GF114 build and run guide](../vram-recovery/lab/) covers both kernel
+modules, the launcher and an offline test in QEMU.
 
 [One board with VRAM errors](gf114-recovery.md) ran the desktop on three of four
 partitions. Check the recorded transitions, including the two failed attempts, with

@@ -10,8 +10,9 @@ the factory VBIOS in flash throughout.
 
 This is a board report. Changing how addresses map to VRAM invalidates existing
 buffers and can hang the machine. The standard Lab installer and DKMS do not
-perform this operation. The files here allow offline review, without MMIO access,
-firmware images or a kernel module.
+perform this operation. You can review the records below offline.
+The [public source and build guide](../vram-recovery/lab/) cover a separate,
+opt-in experiment that ends at a simpledrm console.
 
 [Register map and experiment notes](model/gf114-partitions.md) ·
 [Run index](model/gf114-runs.tsv) · [Recorded events](model/gf114-events.txt)
@@ -175,9 +176,13 @@ card is free. Our local service stopped conflicting services, checked
 that the card was unbound and verified the firmware framebuffer before
 running the helper.
 
-The following checkpoints describe the successful run. The guard, test
-modules and boot service were tied to this board and host. The public
-repository includes observations and the register map for those modules.
+The following checkpoints describe the successful run on our host.
+The [public switch](../vram-recovery/lab/f13cold14.c) and
+[guard](../vram-recovery/lab/f13quiet.c) derive from COLD14. The public
+launcher discovers the host's PCI resources and keeps both GPU drivers
+blocked. It compares patterns in BOOTFB on each boot. The earlier POST
+trials used different memory windows. The accelerated boot service below
+was specific to our machine.
 
 1. **Identify the candidate on separate cold starts.** The early diagnostic
    modules reran initialization from temporary F13 variants with A or B

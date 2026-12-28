@@ -9,12 +9,18 @@ and GDDR5 switching sequences from the card’s VBIOS and live registers.
 ## [VRAM Recovery](vram-recovery/README.md)
 
 **GRUB works but Nouveau or NVIDIA cannot start?** [Boot on the firmware display](vram-recovery/README.md#1-boot-on-the-firmware-display)
-and see how we [isolated a faulty memory partition while Linux was running](vram-recovery/README.md#2-find-which-partition-to-exclude).
+and [compare one memory partition at a time](vram-recovery/README.md#2-find-which-partition-to-exclude).
+On a Gigabyte GTX 560 Ti with factory F13 we excluded A while Linux was
+running and recovered a **768 MiB console** before starting Nouveau.
+We left the VBIOS in flash unchanged.
 
-Our GTX 560 Ti regained a **768 MiB console with Nouveau still off**, then a
-hardware-accelerated desktop. We used board-specific lab modules before
-driver startup and left the VBIOS in flash unchanged. The guide documents
-the method. The modules are not included.
+**[Build and run the GF114 experiment](vram-recovery/lab/README.md)** ·
+[Partition switch](vram-recovery/lab/f13cold14.c) ·
+[PCI guard](vram-recovery/lab/f13quiet.c) ·
+[Hardware results and limits](docs/gf114-recovery.md)
+
+The live test overwrites the boot framebuffer and can hang the PC.
+Check the exact board and firmware requirements first.
 
 ## Tested cards
 
@@ -61,4 +67,6 @@ AI generated **100% of the new driver code for this prototype**.
 Alex directs the research and plans experiments. Card owners run hardware tests and report failures.
 [Review the method and run the offline tests](docs/README.md) without a GPU.
 
-[MIT license](LICENSE) · Questions and reports are welcome in English or Russian.
+[MIT license](LICENSE) · [GF114 lab code under GPL-2.0-only](vram-recovery/lab/COPYING)
+
+Questions and reports are welcome in English or Russian.
