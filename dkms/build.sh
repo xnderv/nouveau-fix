@@ -14,6 +14,10 @@ if [[ -f $headers/$path/nouveau_drm.c ]]; then
 else
     v=$(make -s -C "$headers" kernelversion | tail -n 1)
     v=${v%%-arch[0-9]*}
+    # Fedora kernel-devel can report the full release. Only strip it for the source tag.
+    if [[ $v == "$kernel" && $v =~ ^([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+\.fc[0-9]+\.x86_64$ ]]; then
+        v=${BASH_REMATCH[1]}
+    fi
     [[ $v =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-rc[0-9]+)?$ ]] ||
         die "Cannot determine upstream version for $kernel ($v)"
     ref=$(sed -E 's/^([0-9]+\.[0-9]+)\.0(-rc[0-9]+)?$/\1\2/' <<< "$v")
